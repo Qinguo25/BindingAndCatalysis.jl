@@ -1,5 +1,9 @@
 # Theory core: competitive dimerization regimes (formulas)
 
+NOTE: authoritative and corrected version: `theoryDev/report.md`.
+This file predates the final corrections (Theorem B step-2 mechanism,
+chamber-dependent counts 61/62, 108 wall forms).
+
 Notation: n monomers A_i; dimers D_ij (i<j), association constants K_ij > 0.
 Totals q_i = x_i + Σ_{j≠i} K_ij x_i x_j. Logs u_i := ln x_i (base irrelevant).
 On the binding manifold, the dimer logs are determined: u_ij = u_i + u_j + ln K_ij.
@@ -70,11 +74,11 @@ difference edges i_{k+2} -> i_{k+1} of weight ln K_{i_k,i_{k+2}} − ln K_{i_k,i
   weight 0 IDENTICALLY ⇒ never full-dimensional: the regime is the
   "balanced competition" thin cell (equalities forced; in q-space the
   diagonal ray log q_i = w). (n=3: the two cyclic perms.)
-- m = 4 (e.g. D12, D23, D34, D14): the difference edges include the
-  opposite 2-cycles 1<->3 and 2<->4 with weights
-  (L12−L23)+(L34−L14) and (L23−L34)+(L14−L12); these sum to 0, so at
-  least one is ≥ 0 for EVERY K ⇒ never full-dimensional.
-- m ≥ 5: consecutive 2-cycles again pair to zero ⇒ same conclusion.
+- m odd ≥ 5: the step-2 edges (i_a -> i_{a+2} from row i_{a+1}) form a
+  simple cycle whose weight telescopes to 0 ⇒ never full-dimensional.
+- m even: the step-2 edges split into two parity cycles with weights W
+  and −W ⇒ for every K at least one is ≥ 0 ⇒ never full-dimensional.
+  (See report.md, Theorem B.)
 
 **Theorem B (corrected).** A dominance configuration is full-dimensional
 for some K iff its choice map is ACYCLIC (the dimer choices form a forest
