@@ -1,0 +1,59 @@
+n=2: |complex| = 4  (t=0)
+n=2 -> 3:  |complex|=4  |repairable|=0  candidates=19  generated=16  brute=16  MATCH=true  [unified 0.21s]
+n=3 -> 4:  |complex|=16  |repairable|=0  candidates=97  generated=48  brute=61  MATCH=false  [unified 0.0s]
+n=4 -> 5:  |complex|=48  |repairable|=0  candidates=405  generated=129  brute=229  MATCH=false  [unified 0.0s]
+n=5 -> 6:  |complex|=129  |repairable|=0  candidates=1461  generated=355  brute=863  MATCH=false  [unified 0.02s]
+n=6 -> 7:  |complex|=355  |repairable|=0  candidates=5053  generated=1009  brute=3202  MATCH=false  [unified 0.11s]
+
+[51753] signal 15: Terminated: 15
+in expression starting at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/scale_test.jl:155
+__psynch_cvwait at /usr/lib/system/libsystem_kernel.dylib (unknown line)
+unknown function (ip: 0x0) at (unknown file)
+jl_lookup_generic_ at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/gf.c:4121 [inlined]
+ijl_apply_generic at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/gf.c:4206
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+dfs at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:91
+unknown function (ip: 0x110b704ff) at (unknown file)
+has_bad_cycle at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:99
+fulldim at /Volumes/Galileo/GitHub/Bnc_julia/theoryDev/scripts/criterion.jl:104 [inlined]
+#41 at ./none (unknown line)
+iterate at ./iterators.jl:538 [inlined]
+iterate at ./generator.jl:45 [inlined]
+grow_to! at ./array.jl:894
+grow_to! at ./array.jl:867
+collect at ./array.jl:787
+unknown function (ip: 0x110cc813b) at (unknown file)
+jl_apply at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/./julia.h:2391 [inlined]
+do_call at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/interpreter.c:123
+eval_stmt_value at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/interpreter.c:194
+eval_body at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/interpreter.c:689
+jl_interpret_toplevel_thunk at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/interpreter.c:898
+jl_toplevel_eval_flex at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/toplevel.c:1035
+jl_toplevel_eval_flex at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/toplevel.c:975
+ijl_toplevel_eval at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/toplevel.c:1047 [inlined]
+ijl_toplevel_eval_in at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/toplevel.c:1092
+eval at ./boot.jl:489
+include_string at ./loading.jl:2870
+_include at ./loading.jl:2930
+include at ./Base.jl:306
+exec_options at ./client.jl:317
+_start at ./client.jl:550
+jfptr__start_70416.1 at /Users/wuxiaoyu/.julia/juliaup/julia-1.12.4+0.aarch64.apple.darwin14/lib/julia/sys.dylib (unknown line)
+jl_apply at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/./julia.h:2391 [inlined]
+true_main at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/jlapi.c:971
+jl_repl_entrypoint at /Users/julia/.julia/scratchspaces/a66863c6-20e8-4ff4-8a62-49f30b1f605e/agent-cache/default-honeycrisp-XG3Q6T6R70.0/build/default-honeycrisp-XG3Q6T6R70-0/julialang/julia-release-1-dot-12/src/jlapi.c:1139
+unknown function (ip: 0x0) at (unknown file)
+Allocations: 18708693438 (Pool: 18708693417; Big: 21); GC: 5184

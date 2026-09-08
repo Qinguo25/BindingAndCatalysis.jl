@@ -151,6 +151,12 @@ n ≤ 3 but chamber-dependent from n = 4 on:
     n = 5:  N sampled 228–229 over generic chambers (the earlier values
             208/234 were computed at wall-degenerate representatives and
             are superseded).
+    n = 6:  N sampled 850–855 over 3 generic chambers.
+
+Growth: the ratios N(n+1)/N(n) ≈ 4, 3.84, 3.72, 3.73 — empirically
+N(n) ≈ c_n · 4^(n−1) with c_n drifting slowly below 1 (0.96, 0.89,
+0.83 at n = 4, 5, 6) — single-exponential growth, consistent with the
+local (forest + short-cycle) structure.
 
 In particular the tempting sequence 4, 16, 64−2 = 62 is NOT the start of
 an invariant counting formula: chamber dependence begins at n = 4
@@ -200,20 +206,67 @@ configuration (which sits on the wall as a thin cell at the crossing).
    shadowed variables) — each caught by cross-validation between
    independent methods.
 
-## 12. Open problems
+## 12. The n → n+1 recurrence (Theorems F, G)
+
+The regime complex of the (n+1)-node network is generated from the
+n-node complex by STACKING along Q := log q_{n+1}: every admissible
+configuration has a single Q-interval of presence [Q_min, Q_max] whose
+endpoints are integer linear forms in the L's; the configuration enters
+the stack exactly once, at its Q_min. Hence
+
+    N(n+1) = |S(−∞)| + Σ_{transitions} |entering family|,
+
+where S(−∞) is the ghost-refined n-complex (Theorem C), and the entering
+families are local (row-(n+1)-related choice switches). Verified:
+n=2→3: 8 + 8 = 16 ✓; n=3→4: 31 + 30 = 61 ✓ (independent counts).
+
+Fully local form (Theorem G): the SHADOW map (replace D_{j,n+1} by
+monomer j) partitions the present perms, N(n+1) = Σ_g |fiber(g)|, and
+each fiber is generated from g's local data. The redirect sets are
+exactly the top-k sets of the monomer rows by L_{j,n+1} (THEOREM: the
+2-cycle 0↔(n+1) forces L_{j,n+1} > L_{i,n+1} for j ∈ R, i ∉ R).
+The ghost rules are 2-cycle conditions and are necessary + complete
+(0 misses over all 228 n=4→5 perms): the monomer ghost needs
+L_{l,n+1} < L_{k,l} for every kept dimer k→l (the new dimers must LOSE
+at old partners); the dimer ghost D_{m,n+1} needs L_{m,n+1} > L_{i,m}
+and > L_{k,m} (it must WIN at m). Sufficiency needs the longer mixed
+cycles: the rules over-generate 525 candidates (~3.4×) with zero
+misses, so the exact generative step is a sieve — rule-candidates
+filtered by the short-cycle criterion. The all-monomers fiber is
+exactly (n+1)² (verified 16 at n=4, 25 at n=5), so N(n+1) ≥ (n+1)².
+THE CLOSED INDUCTION (final deliverable): complex(n+1) is generated
+from complex(n) alone in two local steps — (1) repairable(n) = the
+filtered monomer-closure of complex(n) (mask rows above the monomer
+rows' L's; a candidate is kept iff its fiber at level n+1 is nonempty,
+tested by the sieve itself); (2) complex(n+1) = the sieve over
+complex(n) ∪ repairable(n). Verified end-to-end against brute force at
+every level, with exact repairable sets: n=2→3: 4+0→16 ✓;
+n=3→4: 16+5→61 ✓; n=4→5: 61+39→229 ✓; n=5→6: 229+167→853 ✓;
+n=6→7: 853+741→3210 ✓; n=7→8: 3202+2822→11944 ✓
+(scripts/closed_pipeline.jl, scale_test.jl; counts vary with the
+random K). Scaling: the sieve is fast (≤ 8s at n=8); the repair step
+dominates (216s at n=7→8) through its 2^k mask enumeration — a known,
+optimizable bottleneck (an exact poly-time mask family is the open
+optimization). A unified shadow-fixpoint formulation was attempted and
+shown degenerate (the shadow of a canonical extension is the identity),
+confirming the mask structure as the correct mechanism.
+
+## 13. Open problems
 
 1. Closed form for N(K) at n ≥ 4 as a function of the cycle-sign vector;
    which subset of the 108 forms is irredundant for the count.
 2. The number of chambers of the n=4 wall arrangement and the
    count-distribution over chambers (sampled: 61 in ~18%, 62 in ~82%;
    exact chamber count unknown).
-3. General-n formula: N(K) and the pattern as a function of K through
-   the wall arrangement; the local structure (rooted forests + cycle
-   inequalities) suggests single-exponential growth ~4^(n−1) in counts
-   (4, 16, 61.5, 228.5) — prove or refute.
-4. The ghost refinement structure on faces: classification of the ghost
-   arrangements and their K-dependence (Theorem C is the first step).
-5. Wall-crossing: a formula for the flip families (the net ±1 law, and
-   which configurations constitute each family).
-6. Adjacency-level (face-lattice) classification of chambers, beyond
-   the presence patterns.
+3. General-n count formula; empirically N(n) ≈ c_n 4^(n−1)
+   (4, 16, 61.5, 228.5, ~852) — prove or refine.
+4. The closed form of the longer mixed cycles that kill the ~3.4×
+   over-generated sieve candidates (would make the sieve exact without
+   the cycle check).
+5. Running the closed induction to larger n (10, 20, …) — the current
+   verification stops at n=6; the closure (2^dimer-rows) and sieve
+   candidate growth need profiling at scale.
+6. Wall-crossing: a formula for the flip families (the net ±1 law).
+7. Homodimers (Stage 2) and the exact (non-tropical) regime boundaries.
+8. Theorem-level proofs of the verified facts (ghost-rule completeness,
+   repairable = fiber-nonempty closure, growth law).
