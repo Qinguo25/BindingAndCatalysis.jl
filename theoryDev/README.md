@@ -13,6 +13,10 @@ structural theory, starting with **competitive dimerization networks**.
   formal definition of the competitive dimerization network, canonical
   coordinates, degeneracy/restriction principles, and the open problems
   (starting point for all discussion).
+- [`notes/classification.md`](notes/classification.md) — regime
+  classification by choice-forest structure: the three graphs, bound vs
+  cross cycle families, structural facts (star/chain/merge), and the
+  census experiment spec.
 
 ## Relationship to the package
 
