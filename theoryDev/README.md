@@ -7,9 +7,12 @@ structural theory, starting with **competitive dimerization networks**.
 
 ## Contents
 
-**Start here:** [`SESSION_SUMMARY.md`](SESSION_SUMMARY.md) — a standalone account of
-the current state: what is proved, what is refuted, the final algorithm, and the one
-open statement. Written for someone picking the work up cold.
+**Start here:**
+- [`WORK_REPORT.md`](WORK_REPORT.md) — the work report for the 2026-09-11 session:
+  objectives, what was proved, how each claim was verified, corrections, what is open,
+  and suggested next steps.
+- [`SESSION_SUMMARY.md`](SESSION_SUMMARY.md) — the cold-start technical account: what is
+  proved, what is refuted, the final algorithm, and the one open statement.
 
 - [`PLAN.md`](PLAN.md) — the roadmap: model, known results, conjectures,
   experiments, milestones.
