@@ -7,6 +7,10 @@ structural theory, starting with **competitive dimerization networks**.
 
 ## Contents
 
+**Start here:** [`SESSION_SUMMARY.md`](SESSION_SUMMARY.md) — a standalone account of
+the current state: what is proved, what is refuted, the final algorithm, and the one
+open statement. Written for someone picking the work up cold.
+
 - [`PLAN.md`](PLAN.md) — the roadmap: model, known results, conjectures,
   experiments, milestones.
 - [`notes/competitive_dimerization.md`](notes/competitive_dimerization.md) —
@@ -17,6 +21,15 @@ structural theory, starting with **competitive dimerization networks**.
   classification by choice-forest structure: the three graphs, bound vs
   cross cycle families, structural facts (star/chain/merge), and the
   census experiment spec.
+- [`report.md`](report.md) — Theorems A–G (presence criterion, choice cycles,
+  face restriction, stacking, shadow-fiber rules). Pre-session baseline.
+- [`notes/recurrence_v2.md`](notes/recurrence_v2.md) — the session's detailed
+  write-up: Theorems H (rule completeness, proved), K (shadows are admissible,
+  proved), J (which row the witness redirects, proved); the falsified
+  monomer-closure lemma with counterexample; the final seed family (the
+  monomer-closure of `C_n`); and the dead-end table of twelve refuted routes.
+- [`ENVIRONMENT.md`](ENVIRONMENT.md) — how to run the scripts (WSL-native Julia
+  environment, `~/.julia/environments/bnc`).
 
 ## Relationship to the package
 
@@ -34,3 +47,16 @@ Discussion and write-up happen in `notes/`; long documents stay one-topic
 per file. Proof sketches are acceptable in notes; full verification via the
 package's numerics is the standard for any claimed theorem (when n is small
 enough to enumerate), plus the low-n catalog in PLAN.md milestone M2.
+
+## Running the scripts
+
+[`ENVIRONMENT.md`](ENVIRONMENT.md) documents the Julia setup (WSL-native,
+`~/.julia/environments/bnc` with the package's full dependency stack).
+All scripts in `scripts/` are run through the wrapper, which handles the
+environment and the `include("criterion.jl")` path resolution:
+
+```bash
+cd theoryDev/scripts
+./run_julia.sh scale_test.jl
+./run_julia.sh xcheck_package.jl   # theory predictions vs package enumeration
+```
