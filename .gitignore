@@ -22,3 +22,4 @@ test/**/*_dag_stderr.log
 test/**/*_dag_launcher.log
 test/**/results/
 test/work_summary_and_suggestions.md
+.theorycheck/
