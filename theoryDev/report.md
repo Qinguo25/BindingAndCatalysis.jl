@@ -8,28 +8,36 @@ exact symbolic arithmetic). Scripts: `theoryDev/scripts/*.jl`.
 
 ## 1. Model
 
-n monomers A_1..A_n; dimers D_ij = A_i A_j for i < j with association
-constants K_ij > 0. Totals q_i = x_i + Σ_{j≠i} K_ij x_i x_j; on the
-binding manifold u_ij := ln y_ij = u_i + u_j + ln K_ij with u_i := ln x_i.
+n monomers A_1..A_n; dimers D_ij = A_i A_j for i < j with **dissociation
+constants** K_ij > 0 (the package convention: `N log x = log K` with
+`N = [1, 1, −1]`, so `K_ij = x_i x_j / y_ij` and **K_ij small = binding tight**).
+Totals q_i = x_i + Σ_{j≠i} x_i x_j / K_ij; on the binding manifold
+u_ij := ln y_ij = u_i + u_j − ln K_ij with u_i := ln x_i.
+
+Write Λ_ij := −ln K_ij (so Λ large = tight), and define the viewer potentials
+w_ij := u_j − Λ_ij = u_j + ln K_ij. Then K_ij small ⇔ Λ_ij large ⇔ w_ij large.
 
 A dominance configuration is f: [n] → [n]: f(i) = i means monomer x_i
 dominates q_i; f(i) = j ≠ i means dimer D_ij dominates. On the manifold
 the dominance conditions are equivalent to (row i):
 
-    monomer:   u_j + ln K_ij ≤ 0                  (∀j ≠ i)
-    dimer ij:  u_j + ln K_ij ≥ 0   and
-               u_j − u_k ≥ ln K_ik − ln K_ij      (∀k ≠ i, j)
+    monomer:   u_j − Λ_ij ≤ 0                  (∀j ≠ i)
+    dimer ij:  u_j − Λ_ij ≥ 0   and
+               u_j − u_k ≥ Λ_ik − Λ_ij         (∀k ≠ i, j)
 
 ## 2. The difference graph
 
 For a configuration f define the weighted directed graph D_f on nodes
 {0, 1, …, n} (0 = dummy node; edges (a, b, w) encode u_b ≥ u_a + w):
 
-    dimer row i → j:   (0, j, −ln K_ij)
-                       (k, j, ln K_ik − ln K_ij)   (k ≠ i, j)
-    monomer row i:     (j, 0, +ln K_ij)            (j ≠ i)
+    dimer row i → j:   (0, j, −Λ_ij)
+                       (k, j, Λ_ik − Λ_ij)      (k ≠ i, j)
+    monomer row i:     (j, 0, +Λ_ij)            (j ≠ i)
 
-All edges have weights that are integer linear forms in the L_e := ln K_e.
+All edges have weights that are integer linear forms in the Λ_e := −ln K_e.
+(The formulas are unchanged from the association-constant version with
+L_e := ln K_e; only the sign convention of the input array differs: there
+L = ln K_a, here Λ = −ln K_d.)
 
 ## 3. Lemma 1 (strict difference constraints)
 
@@ -58,9 +66,9 @@ Proof: Lemma 1 applied to the row conditions of §1. ∎
 
 Corollaries.
 (A1) The presence region in lnK-space is an open cone defined by
-finitely many integer-linear inequalities Σ c_e L_e < 0 (one per simple
+finitely many integer-linear inequalities Σ c_e Λ_e < 0 (one per simple
 cycle), so the set of present regimes is constant on each chamber of the
-arrangement of the "cycle hyperplanes" {Σ c_e L_e = 0}.
+arrangement of the "cycle hyperplanes" {Σ c_e Λ_e = 0}.
 (A2) Parallel edges may be collapsed to their maximum weight for the
 cycle test (the worst case dominates).
 
@@ -69,7 +77,7 @@ cycle test (the worst case dominates).
 Call the choice map of f the functional digraph on dimer rows:
 i → f(i). For a choice cycle i_1 → i_2 → … → i_m → i_1 (row i_k picks
 dimer i_k i_{k+1}), the difference edges include the "step-2" edges
-(i_a → i_{a+2}) from row i_{a+1}, of weight L_{i_{a+1}, i_a} − L_{i_{a+1}, i_{a+2}}.
+(i_a → i_{a+2}) from row i_{a+1}, of weight Λ_{i_{a+1}, i_a} − Λ_{i_{a+1}, i_{a+2}}.
 
 - m odd: the step-2 edges close into a simple cycle visiting all m nodes
   (i_1 → i_3 → … → i_2 → i_1), whose total weight telescopes to 0
@@ -79,7 +87,7 @@ dimer i_k i_{k+1}), the difference edges include the "step-2" edges
   class), with weights W and −W. For every K at least one is ≥ 0, so the
   configuration is NEVER full-dimensional for any K.
 
-Proof of the telescoping: Σ_a (L_{i_{a+1},i_a} − L_{i_{a+1},i_{a+2}}) — the
+Proof of the telescoping: Σ_a (Λ_{i_{a+1},i_a} − Λ_{i_{a+1},i_{a+2}}) — the
 first term is Σ over cycle edges, the second over the same multiset of
 cycle edges (m odd, single cycle) or over the parity-split cycles with
 the two sums equal up to sign (m even). ∎
@@ -111,9 +119,12 @@ configurations, projected onto the remaining rows, are exactly the
 subnetwork configurations on [n] \ {i}; row i itself may be monomer or
 dimer i→j, with the switch occurring along the GHOST lines
 
-    K_ij · x_j(g) = 1        and        K_ij · x_j(g) = K_ik · x_k(g),
+    x_j(g) = K_ij        and        x_j(g) / x_k(g) = K_ij / K_ik,
 
 where x(g) is the dominant-monomial solution of the subnetwork regime g.
+(In the K_d convention the monomer/dimer ghost lies exactly where node i's
+free monomer concentration equals the dissociation constant K_ij, and the
+dimer/dimer ghost where the ratio x_j/x_k equals the K_d ratio.)
 Hence the face is the (n−1)-node regime map REFINED by node i's ghost
 arrangement; the projected map equals the (n−1)-node map exactly.
 (Verified n = 3 → 2: point counts of the face match hand arithmetic
@@ -122,15 +133,15 @@ exactly, see notes/n3_n4_results.md §3.)
 ## 7. Wall structure
 
 n = 3: the nonzero cycle forms are exactly the 6 pair-differences
-±(L_ij − L_kl) (exact symbolic verification over all 27 configurations);
+±(Λ_ij − Λ_kl) (exact symbolic verification over all 27 configurations);
 there are NO mixed walls, so the chamber structure is just the 6 ranking
 chambers and the pattern is constant on each.
 
 n = 4: exactly 108 distinct nonzero cycle forms (symbolic enumeration
 over all 256 configurations), including
-- the 15 pair-difference families L_ij − L_kl (ranking walls);
-- sum-walls, e.g. (−1,−1,1,1,0,0): L_14 + L_23 = L_12 + L_13, and
-  (−1,−1,1,2,−1,0): L_12 + L_13 + L_24 = L_14 + 2L_23;
+- the 15 pair-difference families Λ_ij − Λ_kl (ranking walls);
+- sum-walls, e.g. (−1,−1,1,1,0,0): Λ_14 + Λ_23 = Λ_12 + Λ_13, and
+  (−1,−1,1,2,−1,0): Λ_12 + Λ_13 + Λ_24 = Λ_14 + 2Λ_23;
 - forms with coefficients up to ±2.
 The presence pattern and the count are functions of the sign vector of
 these 108 forms: 4000 random samples produced 3222 distinct sign vectors
@@ -167,7 +178,7 @@ an invariant counting formula: chamber dependence begins at n = 4
 Crossing one wall of the arrangement flips large families of regimes but
 changes the count by only ±1: of the 108 walls, 106 are count-critical
 (verified by explicit reflection across each wall from 25 chambers). A
-wall crossing of the form L_ij = L_kl removes/inserts entire families
+wall crossing of the form Λ_ij = Λ_kl removes/inserts entire families
 (tens of configurations) while the net count changes by exactly one
 configuration (which sits on the wall as a thin cell at the crossing).
 
@@ -192,7 +203,7 @@ configuration (which sits on the wall as a thin cell at the crossing).
 
 1. An earlier claim "the package misses 2 regimes at n=3" — wrong; the
    cyclic perms are codim-2 faces (Theorem B).
-2. A derived condition "K23 ≥ K12 for the cyclic perm" — algebra slip.
+2. A derived condition "K23 ≥ K12 for the cyclic perm" (in the now-standard K_d reading: K23 small is tight, so the condition was stated with the wrong direction) — algebra slip.
 3. "The package's 218 = choice-acyclic configs" — imprecise; correct:
    218 = no choice cycles of length ≥ 3 (125 forests + 93 two-cycle
    configs).
@@ -223,13 +234,15 @@ n=2→3: 8 + 8 = 16 ✓; n=3→4: 31 + 30 = 61 ✓ (independent counts).
 Fully local form (Theorem G): the SHADOW map (replace D_{j,n+1} by
 monomer j) partitions the present perms, N(n+1) = Σ_g |fiber(g)|, and
 each fiber is generated from g's local data. The redirect sets are
-exactly the top-k sets of the monomer rows by L_{j,n+1} (THEOREM: the
-2-cycle 0↔(n+1) forces L_{j,n+1} > L_{i,n+1} for j ∈ R, i ∉ R).
+exactly the top-k sets of the monomer rows by Λ_{j,n+1} (THEOREM: the
+2-cycle 0↔(n+1) forces Λ_{j,n+1} > Λ_{i,n+1} for j ∈ R, i ∉ R, i.e. the
+redirected rows are the ones bound most tightly to the new node).
 The ghost rules are 2-cycle conditions and are necessary + complete
 (0 misses over all 228 n=4→5 perms): the monomer ghost needs
-L_{l,n+1} < L_{k,l} for every kept dimer k→l (the new dimers must LOSE
-at old partners); the dimer ghost D_{m,n+1} needs L_{m,n+1} > L_{i,m}
-and > L_{k,m} (it must WIN at m). Sufficiency needs the longer mixed
+Λ_{l,n+1} < Λ_{k,l} for every kept dimer k→l (the new dimers must LOSE
+at old partners, i.e. bind them more weakly than the old ones do); the
+dimer ghost D_{m,n+1} needs Λ_{m,n+1} > Λ_{i,m}
+and > Λ_{k,m} (it must WIN at m, i.e. bind m more tightly). Sufficiency needs the longer mixed
 cycles: the rules over-generate 525 candidates (~3.4×) with zero
 misses, so the exact generative step is a sieve — rule-candidates
 filtered by the short-cycle criterion. The all-monomers fiber is

@@ -27,7 +27,7 @@ present in the cross-section {log q_{n+1} = Q}.
 
    where S(−∞) is the ghost-refined n-complex (Theorem C): its perms are
    the n-perms (at K_old) extended by a ghost choice of row (n+1).
-4. The entering families are local: at Q* = −L_{i,n+1} the family
+4. The entering families are local: at Q* = −Λ_{i,n+1} the family
    {rows j with a dimer-D_{j,n+1} choice becoming feasible} enters; at
    the higher critical values the families are perms whose cycle
    conditions through node (n+1) flip (each family determined by the
@@ -99,28 +99,28 @@ choice D_{j,n+1} (j ≤ n) by the monomer j, keeping all other rows.
    exhaustively) In the canonical shadow decomposition the redirect set
    R (rows j with f(j) = D_{j,n+1}) consists of monomer rows of the
    shadow, and R is a "top set": for every j ∈ R and every monomer row
-   i ∉ R, L_{j,n+1} > L_{i,n+1} — equivalently R is a prefix of the
-   monomer rows in the descending L_{j,n+1} order (the k strongest new
-   dimers). Proof: row j ∈ R carries the bound u_{n+1} ≥ −L_{j,n+1}
-   (edge 0→(n+1), weight −L_{j,n+1}) and monomer row i ∉ R carries
-   u_{n+1} ≤ −L_{i,n+1} (edge (n+1)→0, weight L_{i,n+1}); the 2-cycle
-   has weight L_{i,n+1} − L_{j,n+1}, which must be < 0 by Theorem A. ∎
+   i ∉ R, Λ_{j,n+1} > Λ_{i,n+1} — equivalently R is a prefix of the
+   monomer rows in the descending Λ_{j,n+1} order (the k most tightly
+   bound new dimers). Proof: row j ∈ R carries the bound u_{n+1} ≥ −Λ_{j,n+1}
+   (edge 0→(n+1), weight −Λ_{j,n+1}) and monomer row i ∉ R carries
+   u_{n+1} ≤ −Λ_{i,n+1} (edge (n+1)→0, weight Λ_{i,n+1}); the 2-cycle
+   has weight Λ_{i,n+1} − Λ_{j,n+1}, which must be < 0 by Theorem A. ∎
    (Verified with 0 violations over all 228 n=4→5 perms.)
 
 4. (Monomer ghost rule — THEOREM for necessity; sufficiency verified)
    With R fixed, the monomer ghost c = (n+1) is admissible only if
-   (i) the interval max_{j∈R}(−L_{j,n+1}) < min_{i∈M\R}(−L_{i,n+1})
+   (i) the interval max_{j∈R}(−Λ_{j,n+1}) < min_{i∈M\R}(−Λ_{i,n+1})
        (the 2-cycles of item 3), and
-   (ii) for every kept dimer row k→l: L_{l,n+1} < L_{k,l}.
-   Proof of (ii): the dimer row gives u_l ≥ −L_kl (edge 0→l, weight
-   −L_kl) and the ghost gives u_l ≤ −L_{l,n+1} (edge l→0, weight
-   L_{l,n+1}); the 2-cycle weight L_{l,n+1} − L_kl must be < 0. ∎
+   (ii) for every kept dimer row k→l: Λ_{l,n+1} < Λ_{k,l}.
+   Proof of (ii): the dimer row gives u_l ≥ −Λ_kl (edge 0→l, weight
+   −Λ_kl) and the ghost gives u_l ≤ −Λ_{l,n+1} (edge l→0, weight
+   Λ_{l,n+1}); the 2-cycle weight Λ_{l,n+1} − Λ_kl must be < 0. ∎
    (Verified: conditions (i)+(ii) hold for all 228 n=4→5 perms with a
    monomer ghost; no violations.)
 
 5. (Dimer ghost — necessary + complete) c = D_{m,n+1} is admissible
-   only if, for every monomer row i ≠ m: L_{m,n+1} > L_{i,m}, for every
-   kept dimer row k→m: L_{m,n+1} > L_{k,m}, and the prefix interval of
+   only if, for every monomer row i ≠ m: Λ_{m,n+1} > Λ_{i,m}, for every
+   kept dimer row k→m: Λ_{m,n+1} > Λ_{k,m}, and the prefix interval of
    item 3 holds. Proof of each = the corresponding 2-cycle (0→m→0 and
    m→(n+1)→m type). Verified: 0 violations / 223 checks.
 
@@ -147,7 +147,7 @@ O(fiber × short-cycle check) with the rules doing the pruning.
 
 The recurrence in closed form: N(n+1) = Σ_{g ∈ shadows} |fiber(g)|,
 with each fiber computed from g's local data (rows' choices, the
-−L_{j,n+1} ordering, the ghost rules) — no global (n+1)-enumeration.
+−Λ_{j,n+1} ordering, the ghost rules) — no global (n+1)-enumeration.
 
 ## The CLOSED inductive algorithm (final form, fully verified)
 

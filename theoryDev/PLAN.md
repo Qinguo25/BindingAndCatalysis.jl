@@ -4,7 +4,8 @@
 
 - Family: n monomers A_i; dimers D_ij = A_i·A_j for i < j only.
   **No homodimers in Stage 1** (per discussion): exactly one binding
-  constant K_ij per pair, no x_i^2 self-monomials in any row, a unique K_D
+  constant K_ij per pair (dissociation constant: K small = tight),
+  no x_i^2 self-monomials in any row, a unique K_D
   in the 2-node reference, and a smaller ranking space (nC2 constants).
   Homodimers are a Stage-2 extension: one extra monomial per row and n
   extra constants in the ranking.
@@ -46,7 +47,7 @@ enumeration.
 
 ### M1 — Formalize the model (done in notes/competitive_dimerization.md, keep updated)
 Setup, dominance configurations f: [n] -> [n], regime matrices P/P0,
-viewer potentials w_ij := log x_j + log K_ij, conditions as
+viewer potentials w_ij := log x_j − log K_ij =: log x_j − Λ_ij, conditions as
 hyperplane comparisons, standing no-homodimer assumption.
 
 ### M2 — Small-n write-ups and the n=4 catalog

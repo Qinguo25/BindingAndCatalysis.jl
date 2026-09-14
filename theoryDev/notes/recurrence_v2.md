@@ -52,13 +52,14 @@ either proved or explicitly marked as a killed conjecture.
 ## 2. Notation for the step n → n+1
 
 Fix a level-n network and add node ν := n+1 with new constants
-`L_{iν} := L_{i,n+1}`. Write `C_n` for the level-n complex (full-dimensional
+`Λ_{iν} := Λ_{i,n+1} = −ln K_{i,n+1}`, in the package's K_d convention (Λ large
+= tight). Write `C_n` for the level-n complex (full-dimensional
 dominance configurations, Theorem A), and for an (n+1)-configuration f write
 `ĝ(f)` for its **shadow** (replace each choice D_{jν} by the monomer j).
 
 For an n-configuration g:
 
-- `M(g) := {i : g_i = i}` (monomer rows), `ord(g)` := M(g) sorted by `L_{iν}`
+- `M(g) := {i : g_i = i}` (monomer rows), `ord(g)` := M(g) sorted by `Λ_{iν}`
   descending;
 - for a prefix R of ord(g) (k = 0…|M(g)|) and a ghost `c ∈ {ν} ∪ {D_{mν}}`, the
   **extension** `ext(g, R, c)`: rows in R are redirected to `D_{iν}`, the others
@@ -78,18 +79,18 @@ full-dimensionality).
 *Proof.* Let R := {j ≤ n : f_j = D_{jν}} and c := f_ν.
 
 (a) **R is a prefix of ord(g).** Fix j ∈ R and i ∈ M(g) \ R. Row j contributes the
-edge 0 → ν of weight −L_{jν} to D_f; row i, being a monomer row of g, contributes
-the edge ν → 0 of weight L_{iν}. The 2-cycle 0 → ν → 0 therefore has weight
-L_{iν} − L_{jν}, which Theorem A forces to be negative: L_{jν} > L_{iν}. As this
+edge 0 → ν of weight −Λ_{jν} to D_f; row i, being a monomer row of g, contributes
+the edge ν → 0 of weight Λ_{iν}. The 2-cycle 0 → ν → 0 therefore has weight
+Λ_{iν} − Λ_{jν}, which Theorem A forces to be negative: Λ_{jν} > Λ_{iν}. As this
 holds for every such pair, R consists of the rows of M(g) with the largest
 new-node affinity, i.e. R is a prefix of ord(g).
 
 (b) **Monomer ghost c = ν.** For a dimer row k → l of f, D_f contains the edge
-0 → l of weight −L_{kl} (row k) and l → 0 of weight L_{lν} (row ν), whose 2-cycle
-must be negative: L_{lν} < L_{kl}. This is Rule 2.
+0 → l of weight −Λ_{kl} (row k) and l → 0 of weight Λ_{lν} (row ν), whose 2-cycle
+must be negative: Λ_{lν} < Λ_{kl}. This is Rule 2.
 
 (c) **Dimer ghost c = D_{mν}.** The 2-cycles 0 → m → 0 and m → ν → m give
-L_{mν} > L_{im} for every monomer row i ≠ m of g and L_{mν} > L_{km} for every
+Λ_{mν} > Λ_{im} for every monomer row i ≠ m of g and Λ_{mν} > Λ_{km} for every
 kept dimer row k → m. This is Rule 3.
 
 By (a)–(c) the pair (R, c) is among the prefixes × ghosts enumerated by
@@ -109,16 +110,17 @@ and levels n = 3…6, testing `f ∈ Rules(ĝ(f))` over all present configuratio
 `recurrence_method.md` §7 asserts that `repairable(n)` (the absent n-perms that
 occur as shadows) is contained in the set of perms obtained from a complex perm by
 turning a subset of its rows into monomers, and `scale_test.jl` prunes that set to
-rows above the monomer rows in the `L_{·ν}` order. Both statements are wrong.
+rows above the monomer rows in the `Λ_{·ν}` order. Both statements are wrong.
 
 **(a) The pruning is incomplete.** `repair_census.jl` finds repairable perms whose
-witness redirects a row *below* a kept monomer row in the `L_{·ν}` order:
+witness redirects a row *below* a kept monomer row in the `Λ_{·ν}` order:
 5 counterexamples at n = 4→5, 17 at n = 5→6.
 
 **(b) The closure itself is incomplete.** `theorem_I.jl` and
 `counterexample.jl` exhibit a present (n+1)-configuration whose shadow is not a
 monomer-replacement of any complex n-perm. Concrete instance (seed 11, n = 3,
-`L_12 = 0.5805, L_13 = 1.7141, L_23 = 5.0130`; column convention: at n = 3 the
+`Λ_12 = 0.5805, Λ_13 = 1.7141, Λ_23 = 4.8617` (Λ = −ln K, so Λ large = tight);
+column convention: at n = 3 the
 dimers are columns 4, 5, 6 = D_12, D_13, D_23, so "row 2 picks column 4" means
 row 2 picks D_12):
 
@@ -127,8 +129,8 @@ row 2 picks D_12):
     ĝ(f) = [1, 4, 3]        (n = 3: row 2 picks D_12; rows 1, 3 monomers)
 
 `f` is full-dimensional, but `ĝ(f) = [1,4,3]` is **not**: its difference graph
-contains the cycle 0 → 1 → 0 of weight L_13 − L_12 = +1.1336 > 0 (the edge
-0 → 1 of weight −L_12 comes from row 2's dimer, the edge 1 → 0 of weight L_13
+contains the cycle 0 → 1 → 0 of weight Λ_13 − Λ_12 = +1.1336 > 0 (the edge
+0 → 1 of weight −Λ_12 comes from row 2's dimer, the edge 1 → 0 of weight Λ_13
 from monomer row 3). So `ĝ(f)` is a *thin* n-cell absent from `C_3`, and it is
 not obtained from any element of `C_3` by monomerising rows — the only candidate
 would be `[1,4,3]` itself, which is not in `C_3`, while every config obtained by
@@ -145,10 +147,10 @@ looked clean.
 **Why the naive reconstruction fails.** Writing h for the "obvious" candidate
 (h := g with dimer rows kept), h's constraints are *not* implied by f's: when f
 turns a row i into a monomer (because it redirects to ν), the constraint
-u_j + L_{ij} ≤ 0 disappears from f's system but is required by h. Since
+u_j − Λ_{ij} ≤ 0 disappears from f's system but is required by h. Since
 difference-graph cycles collapse parallel edges to their **maximum** weight
 (Corollary A2), all the surviving constraints must hold simultaneously, and the
-2-cycle 0 → 1 → 0 above forces L_12 > L_13, which f's system does not.
+2-cycle 0 → 1 → 0 above forces Λ_12 > Λ_13 (i.e. K_12 < K_13), which f's system does not.
 
 ## 5. The corrected algorithm
 
@@ -270,7 +272,7 @@ admissible non-bad target") is **not** exact on its own (195 failures in 2 044 t
 projections — 9.5 %), so the branching is genuinely needed (`localrescue.jl`).
 
 **A related negative result.** The per-node 2-cycle rule of Corollary A2 — for every
-node j targeted by a dimer row, `min_i L_ij > max_{i' monomer} L_{i'j}` — is
+node j targeted by a dimer row, `min_i Λ_ij > max_{i' monomer} Λ_{i'j}` — is
 necessary for full-dimensionality and is satisfied by every config in `C_n`
 (0 violations in 6 seeds × n ≤ 5, `bad2char.jl`). But it is *not* sufficient: 352 of
 2 451 admissible configs at n = 5 satisfy the node rule and are still thin. This is
@@ -817,8 +819,8 @@ The present counts are exactly the complex sizes `N(n)`.
 
 *Proof.* With a single dimer row `i → j` every other row is a monomer, so the only
 cycles of `D` are the 2-cycles `0 ⇄ j` (one per monomer row), and Theorem A forces
-`L_{i,j} > L_{i',j}` for every monomer row `i' ≠ j` — that is, `i` must be the argmax
-of `L(·,j)`. Exactly one choice of `i` works for each target `j`, so the present count
+`Λ_{i,j} > Λ_{i',j}` for every monomer row `i' ≠ j` — that is, `i` must be the argmax
+of `Λ(·,j)`, equivalently the ARGMIN of the K_d column `K(·,j)`. Exactly one choice of `i` works for each target `j`, so the present count
 is `n` out of the `n(n−1)` admissible single-dimer configurations, giving `1/(n−1)`. ∎
 
 Verified exactly for n = 3…7 (`presences.jl`). Raw measurements, seed 11:

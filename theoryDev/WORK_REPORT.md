@@ -93,9 +93,9 @@ reported "0 failures" for statements that had no content before I noticed.
 > f ∈ Rules(g).
 
 Proof: all three rules are 2-cycle conditions read off a witness that exists —
-(a) the redirect set is a top-k prefix because `L_{jν} > L_{iν}` for j ∈ R, i ∈ M(g)\R;
-(b) the monomer ghost needs `L_{lν} < L_{kl}`; (c) the dimer ghost needs `L_{mν} > L_{im}`
-and `> L_{km}`. What made this look hard was the suspicion that longer mixed cycles could
+(a) the redirect set is a top-k prefix because `Λ_{jν} > Λ_{iν}` for j ∈ R, i ∈ M(g)\R;
+(b) the monomer ghost needs `Λ_{lν} < Λ_{kl}`; (c) the dimer ghost needs `Λ_{mν} > Λ_{im}`
+and `> Λ_{km}`. What made this look hard was the suspicion that longer mixed cycles could
 kill a rule-satisfying extension of a *present* shadow; they cannot, since (R, c) is read
 off f. Verified: 0 misses over every present configuration through n = 7.
 
@@ -113,7 +113,7 @@ Two further theorems came out of the same line of work:
 Factoring the regime count as `N(n) = Σ_d pres(n,d)` by dimer-row count gave:
 
 - **proved**: `pres(n,1) = n` (with one dimer row, full-dimensionality forces the target
-  to be the argmax of `L(·,j)`, giving one choice per target);
+  to be the argmax of `Λ(·,j)` (the argmin of the K_d column), giving one choice per target);
 - **derived**: the recursion `pres(n,d) − pres(n−1,d) = pres(n,d−1)`, valid for d = 2, 3,
   which yields `pres(n,3) = (n−1)n(n+1)(n+2)/24`;
 - **verified**: `pres(n,2) = n(n+1)/2` for n ≤ 8;

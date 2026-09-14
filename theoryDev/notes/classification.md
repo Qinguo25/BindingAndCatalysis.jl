@@ -24,9 +24,9 @@ classification of the condition topology.
 
 | graph | nodes | edges | determines |
 |---|---|---|---|
-| binding graph | monomers 1..n | all pairs D_ij, weight L_ij | ambient network; K-profile lives on it |
+| binding graph | monomers 1..n | all pairs D_ij, weight Λ_ij := −ln K_ij | ambient network; K-profile lives on it |
 | choice forest (choice map) | monomers 1..n | i → f(i) for dimer rows | possible vs impossible (Theorem B); nullity = #2-cycles |
-| constraint graph D_f | monomers + dummy 0 | dominance arrows, weights ±L, L_ik−L_ij | present at which K (Theorem A) |
+| constraint graph D_f | monomers + dummy 0 | dominance arrows, weights ±Λ, Λ_ik−Λ_ij | present at which K (Theorem A) |
 
 Division of labor:
 
@@ -47,8 +47,8 @@ For a configuration f:
 
 - dimer row i → p(i) = f(i): row i picks D_{i,p(i)};
 - monomer rows: f(i) = i; their nodes are the ROOTS;
-- monomer row i: edges j → 0 with weight +L_ij for all j ≠ i;
-- dimer row i → j: edges 0 → j (−L_ij) and k → j (L_ik − L_ij) for
+- monomer row i: edges j → 0 with weight +Λ_ij for all j ≠ i;
+- dimer row i → j: edges 0 → j (−Λ_ij) and k → j (Λ_ik − Λ_ij) for
   all k ≠ i,j (dictionary of Theorem A).
 
 Derived data:
@@ -62,20 +62,20 @@ D(j)   = { i : f(i) = j },  d(j) = |D(j)|     (merge degree)
 ## 3. Two cycle families
 
 **Through-0 (bound-type).** For j ∈ T and a root r ∈ R with r ≠ j:
-the arrow 0 → j (from a row i ∈ D(j), weight −L_ij) and the arrow
-j → 0 (from monomer row r, weight +L_rj) close a 2-cycle
+the arrow 0 → j (from a row i ∈ D(j), weight −Λ_ij) and the arrow
+j → 0 (from monomer row r, weight +Λ_rj) close a 2-cycle
 
 ```
-weight = L_rj − L_ij   ⟹   K_ij > K_rj
+weight = Λ_rj − Λ_ij < 0   ⟹   K_ij < K_rj
 ```
 
-"the dimer targeting j must beat every root's constant at j" (the A2
+"the dimer targeting j must bind j more tightly than every root does" (the A2
 node rule). With parallel edges collapsed to the max weight (Corollary
-A2), the binding comparison is: min_{i ∈ D(j)} K_ij > max_{r ∈ R, r≠j} K_rj.
+A2), the binding comparison is: min_{i ∈ D(j)} K_ij < max_{r ∈ R, r≠j} K_rj.
 
 **Avoiding 0 (cross-type).** Cycles made only of k → j arrows, hence
 only dimer-vs-dimer comparisons. Their weights are sums of differences
-L_ik − L_ij (sum-wall type; not reducible to pairwise orderings in
+Λ_ik − Λ_ij (sum-wall type; not reducible to pairwise orderings in
 general). Minimal source: a MERGE — two rows targeting the same node —
 which can make a target both a source and a sink.
 
@@ -83,9 +83,9 @@ Example (n = 4): rows 1 → 3, 2 → 4, 4 → 3 (root 3; below).
 Cross 2-cycle 3 ↔ 4:
 
 ```
-3 → 4  from row 2→4 (k=3):  L_23 − L_24
-4 → 3  from row 1→3 (k=4):  L_14 − L_13
-total: L_23 + L_14 − L_13 − L_24 < 0
+3 → 4  from row 2→4 (k=3):  Λ_23 − Λ_24
+4 → 3  from row 1→3 (k=4):  Λ_14 − Λ_13
+total: Λ_23 + Λ_14 − Λ_13 − Λ_24 < 0
 ```
 
 ## 4. Structural facts
@@ -102,8 +102,8 @@ total: L_23 + L_14 − L_13 − L_24 < 0
 3. **Chain 1 → 2 → 3 (n = 3), root 3.** T = {2,3}, R = {3}:
 
 ```
-bound:  0 → 2 → 0        weight L_23 − L_12       ⟹  K_12 > K_23
-3-cycle: 0 → 3 → 2 → 0   weight L_13 − L_12       ⟹  K_12 > K_13
+bound:  0 → 2 → 0        weight Λ_23 − Λ_12       ⟹  K_12 < K_23
+3-cycle: 0 → 3 → 2 → 0   weight Λ_13 − Λ_12       ⟹  K_12 < K_13
 ```
 
    (verified by hand; matches the f = (2,2,3) example in
@@ -113,9 +113,9 @@ bound:  0 → 2 → 0        weight L_23 − L_12       ⟹  K_12 > K_23
    T = {3,4}, R = {3}, D(3) = {1,4}, D(4) = {2}.
 
 ```
-bound at target 4:  0 → 4 → 0  weight L_34 − L_24   ⟹  K_24 > K_34
+bound at target 4:  0 → 4 → 0  weight Λ_34 − Λ_24   ⟹  K_24 < K_34
 (no bound at target 3: root 3 is the target itself)
-cross 2-cycle:      3 ↔ 4      weight L_23 + L_14 − L_13 − L_24
+cross 2-cycle:      3 ↔ 4      weight Λ_23 + Λ_14 − Λ_13 − Λ_24
 ```
 
    The cross cycle is a genuine sum-wall-type condition: it does not
@@ -173,7 +173,7 @@ package iteration `row4`-style option sets can be reused):
 1. compute R, T, {d(j)}, depth profile, merge pattern;
 2. build the D_f topology and enumerate its simple cycles (DFS with
    visited set; split counts into through-0 and cross);
-3. form the cycle weight vectors (integer forms in L_e);
+3. form the cycle weight vectors (integer forms in Λ_e);
 4. compute the number of irredundant forms by LP redundancy test
    (or exact pairwise-implied test at these sizes);
 5. group by the candidate tuple; test C1/C2 (determinism) and locate

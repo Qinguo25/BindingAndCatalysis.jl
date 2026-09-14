@@ -6,10 +6,11 @@ regime complexes. Authoritative companion: `theoryDev/report.md`
 
 ## 1. Setup in one paragraph
 
-n monomers A_1..A_n; dimers D_ij = A_i·A_j (i < j), one association
-constant K_ij > 0 per pair, no homodimers. Conserved totals
+n monomers A_1..A_n; dimers D_ij = A_i·A_j (i < j), one dissociation
+constant K_ij > 0 per pair (the package's **dissociation** constant, so
+K_ij small = binding tight), no homodimers. Conserved totals
 
-    q_i = x_i + Σ_{j≠i} K_ij x_i x_j.
+    q_i = x_i + Σ_{j≠i} x_i x_j / K_ij.
 
 A regime is a choice per row of the dominant term: a map f: [n] -> [n]
 with f(i) = i ("row i is monomer-dominant") or f(i) = j ≠ i ("dimer
@@ -51,11 +52,11 @@ Where the statement comes from (proof sketch, see report.md §4-5):
 
 - Theorem A turns each row's dominance inequalities into weighted edges
   of a difference graph D_f on monomers + a dummy node 0 (weights are
-  differences of the L_ij := ln K_ij). The regime is full-dimensional
+  differences of the Λ_ij := −ln K_ij). The regime is full-dimensional
   iff every directed cycle of D_f has total weight < 0.
 - Around a choice cycle i_1 -> i_2 -> ... -> i_m -> i_1, each row
   i_{a+1} contributes a "step-2" edge i_a -> i_{a+2} of weight
-  L_{i_{a+1},i_a} − L_{i_{a+1},i_{a+2}}.
+  Λ_{i_{a+1},i_a} − Λ_{i_{a+1},i_{a+2}}.
 - m odd:  the step-2 edges close into one cycle whose weight
   telescopes to **0 identically** — a built-in tie for every K.
 - m even: they form two parity cycles with weights W and −W, so at

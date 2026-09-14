@@ -1,5 +1,23 @@
 # Shared difference-graph machinery (Theorem A).
 # Configs: f[i] = i (monomer) or species column n + pos (dimer).
+#
+# ---------------------------------------------------------------------------
+# K CONVENTION (matches the package and Examples/AB_regime_map):
+#
+#     K_ij is the DISSOCIATION constant:   y_ij = x_i x_j / K_ij
+#     equivalently  N log x = log K  with N = [1, 1, -1],
+#     i.e.  log x_i + log x_j - log y_ij = log K_ij.
+#
+#     K_ij SMALL  <=>  binding TIGHT.
+#
+# Every `logK` argument below is therefore the array
+#
+#     Lam_ij := -ln K_ij          ("affinity";   Lam LARGE <=> binding TIGHT)
+#
+# in the edge list order [(1,2), (1,3), ..., (n-1,n)].  The edge formulas are
+# exactly the cycle conditions of Theorem A rewritten in Lam; with this
+# substitution no formula changes, only the sign convention of the input.
+# ---------------------------------------------------------------------------
 using LinearAlgebra
 
 function edge_list_of(n::Int)

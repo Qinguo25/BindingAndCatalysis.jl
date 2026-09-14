@@ -12,18 +12,18 @@ ingredients is in `report.md`, `notes/theory_core.md` and
 ## 1. The problem
 
 We study the competitive heterodimerization network on n monomers
-A_1..A_n: every pair (i,j), i < j, forms a dimer D_ij with association
-constant K_ij > 0, and the totals
+A_1..A_n: every pair (i,j), i < j, forms a dimer D_ij with dissociation
+constant K_ij > 0 (**dissociation** constant: K small = tight), and the totals
 
-    q_i = x_i + Σ_{j≠i} K_ij x_i x_j
+    q_i = x_i + Σ_{j≠i} x_i x_j / K_ij
 
 are conserved (x_i = free monomer concentration). Work in logs:
-u_i := ln x_i, L_ij := ln K_ij. A regime ("dominance configuration") is
+u_i := ln x_i, Λ_ij := −ln K_ij. A regime ("dominance configuration") is
 a map f: [n] → [n]: f(i) = i means monomer x_i dominates q_i; f(i) = j
 means the dimer D_ij dominates q_i. The regime conditions are, per row:
 
-    monomer i:    u_j + L_ij ≤ 0            (all j ≠ i)
-    dimer i → j:  u_j + L_ij ≥ 0  and  u_j − u_k ≥ L_ik − L_ij   (all k)
+    monomer i:    u_j − Λ_ij ≤ 0            (all j ≠ i)
+    dimer i → j:  u_j − Λ_ij ≥ 0  and  u_j − u_k ≥ Λ_ik − Λ_ij   (all k)
 
 The regime complex at n is the set of regimes that are
 **full-dimensional at a generic K** (equivalently: present as cells of
@@ -39,8 +39,8 @@ operations, with **total work proportional to the output size**
 
 **Fact A (presence criterion, Theorem A of the report).** Define the
 weighted digraph D_f on nodes {0, 1, …, n}: a monomer row i contributes
-edges (j, 0, L_ij) for j ≠ i; a dimer row i→j contributes
-(0, j, −L_ij) and (k, j, L_ik − L_ij) for k ≠ i, j. Then f is
+edges (j, 0, Λ_ij) for j ≠ i; a dimer row i→j contributes
+(0, j, −Λ_ij) and (k, j, Λ_ik − Λ_ij) for k ≠ i, j. Then f is
 full-dimensional at K iff **every simple directed cycle of D_f has
 total weight < 0**. (Proof: the conditions are strict difference
 constraints; feasibility ⟺ all cycles negative.)
@@ -101,30 +101,31 @@ j ∈ R changes its choice to D_{j,n+1}) and c is row (n+1)'s own choice
 **Rule 1 (redirect rule — theorem).** In any full-dimensional
 (n+1)-perm, the redirect set R satisfies
 
-    L_{j,n+1} > L_{i,n+1}   for every j ∈ R and every monomer row i ∉ R,
+    Λ_{j,n+1} > Λ_{i,n+1}   for every j ∈ R and every monomer row i ∉ R,
 
 i.e. R is the set of the k STRONGEST new dimers among the shadow's
 monomer rows (the "top-k" sets), for some k.
 
-*Proof.* Row j ∈ R carries u_{n+1} ≥ −L_{j,n+1} (edge 0→(n+1),
-weight −L_{j,n+1}); monomer row i ∉ R carries u_{n+1} ≤ −L_{i,n+1}
-(edge (n+1)→0, weight L_{i,n+1}). The 2-cycle has weight
-L_{i,n+1} − L_{j,n+1}, which must be < 0 by Fact A. ∎
+*Proof.* Row j ∈ R carries u_{n+1} ≥ −Λ_{j,n+1} (edge 0→(n+1),
+weight −Λ_{j,n+1}); monomer row i ∉ R carries u_{n+1} ≤ −Λ_{i,n+1}
+(edge (n+1)→0, weight Λ_{i,n+1}). The 2-cycle has weight
+Λ_{i,n+1} − Λ_{j,n+1}, which must be < 0 by Fact A. ∎
 
 **Rule 2 (monomer ghost — theorem).** With R fixed, the monomer ghost
 c = n+1 is admissible only if, for every KEPT dimer row k→l of the
 extension,
 
-    L_{l,n+1} < L_{k,l}      (the new dimers must LOSE at old partners).
+    Λ_{l,n+1} < Λ_{k,l}      (the new dimers must LOSE at old partners,
+                             i.e. bind l more weakly than row k does).
 
-*Proof.* The dimer row gives u_l ≥ −L_kl (edge 0→l, weight −L_kl) and
-the ghost gives u_l ≤ −L_{l,n+1} (edge l→0, weight L_{l,n+1}); the
-2-cycle weight L_{l,n+1} − L_kl must be < 0. ∎
+*Proof.* The dimer row gives u_l ≥ −Λ_kl (edge 0→l, weight −Λ_kl) and
+the ghost gives u_l ≤ −Λ_{l,n+1} (edge l→0, weight Λ_{l,n+1}); the
+2-cycle weight Λ_{l,n+1} − Λ_kl must be < 0. ∎
 
 **Rule 3 (dimer ghost).** The ghost c = D_{m,n+1} is admissible only if
 
-    L_{m,n+1} > L_{i,m}  for every monomer row i ≠ m,
-    L_{m,n+1} > L_{k,m}  for every kept dimer row k → m
+    Λ_{m,n+1} > Λ_{i,m}  for every monomer row i ≠ m,
+    Λ_{m,n+1} > Λ_{k,m}  for every kept dimer row k → m
     (its new dimer must WIN at m),
 
 plus the same top-k interval condition as Rule 1 (each condition is
@@ -140,11 +141,11 @@ small candidates) filters it.
 
 ## 6. One step of generation (the sieve)
 
-Input: a shadow g (an n-perm), the old K's, the new constants L_{j,n+1}.
+Input: a shadow g (an n-perm), the old K's, the new constants Λ_{j,n+1}.
 
 ```
 M   := monomer rows of g
-order M by L_{j,n+1} descending
+order M by Λ_{j,n+1} descending
 for each top-k set R (k = 0 .. |M|):
     if Rules 2/3 hold for some ghost c:        # cheap 2-cycle checks
         emit the extension (R, c) as a candidate
@@ -165,7 +166,7 @@ itself, or the induction would secretly re-enumerate level n+1.
 **Monomer-closure lemma (verified).** repairable(n) ⊆ the set of perms
 obtained from complex(n) by turning any subset of a perm's dimer rows
 into monomers. Moreover the useful subsets are pruned: the turned rows
-must satisfy L_{j,n+1} > L_{i,n+1} for all remaining monomer rows i.
+must satisfy Λ_{j,n+1} > Λ_{i,n+1} for all remaining monomer rows i.
 
 **Fiber-existence filter (exact).** A closure candidate g is repairable
 iff its fiber at level n+1 is nonempty — which is decided by running

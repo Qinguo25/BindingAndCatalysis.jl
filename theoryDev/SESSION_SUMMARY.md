@@ -12,10 +12,11 @@ reproducible with the scripts named, run through `scripts/run_julia.sh`.
 
 ## 1. The setting in one paragraph
 
-n monomers, dimers `D_ij` (i < j) with constants `K_ij > 0`, totals
-`q_i = x_i + Σ_{j≠i} K_ij x_i x_j`. A **regime** (dominance configuration) is a map
+n monomers, dimers `D_ij` (i < j) with dissociation constants `K_ij > 0`
+(the package convention, `K_ij = x_i x_j / y_ij`, so **K small = tight**), totals
+`q_i = x_i + Σ_{j≠i} x_i x_j / K_ij`. A **regime** (dominance configuration) is a map
 `f : [n] → [n]`: `f(i) = i` means the monomer dominates row i, `f(i) = j` means
-`D_ij` does. `L_ij := ln K_ij`, `u_i := ln x_i`. The object of study is the
+`D_ij` does. `Λ_ij := −ln K_ij` (large = tight), `u_i := ln x_i`. The object of study is the
 **regime complex** `C_n`: the configurations that are full-dimensional at a given K,
 together with their validity conditions. Brute force is `n^n` configurations, so the
 programme is to build `C_{n+1}` from `C_n` locally.
@@ -26,7 +27,7 @@ programme is to build `C_{n+1}` from `C_n` locally.
 |---|---|---|
 | **Theorem A** | f is full-dimensional iff every simple cycle of the difference graph `D_f` has negative total weight | proved |
 | **Theorem B** | a choice cycle of length ≥ 3 is never full-dimensional (odd: step-2 cycle telescopes to 0; even: parity cycles of weights W, −W) | proved |
-| **Theorem C** | the face `log q_i → −∞` carries the (n−1)-subnetwork complex refined by node i's ghost lines `K_ij x_j = 1`, `K_ij x_j = K_ik x_k` | proved |
+| **Theorem C** | the face `log q_i → −∞` carries the (n−1)-subnetwork complex refined by node i's ghost lines `x_j = K_ij`, `x_j/x_k = K_ij/K_ik` | proved |
 | **Theorems F, G** | stacking: each admissible f has a single Q-interval of presence, `N(n+1) = |S(−∞)| + Σ|entering|`; the shadow map partitions the complex; the three 2-cycle rules are necessary | proved |
 | rule completeness ("0 misses") | every present perm is a rule candidate of its own shadow | *verified only* → **proved this session (Theorem H)** |
 | monomer-closure lemma | `repairable(n)` ⊆ monomer-replacements of complex perms | *verified only* → **false as stated, corrected this session** |
@@ -38,9 +39,9 @@ programme is to build `C_{n+1}` from `C_n` locally.
 > If f is full-dimensional at level n+1 with shadow g, then f ∈ Rules(g).
 
 Proof: all three rules are 2-cycle conditions read off a witness that exists. (a) the
-redirect set R satisfies `L_{jν} > L_{iν}` for j ∈ R, i ∈ M(g)\R, so R is a top-k
-prefix; (b) the monomer ghost needs `L_{lν} < L_{kl}` for every kept dimer row;
-(c) the dimer ghost needs `L_{mν} > L_{im}` and `> L_{km}`. Verified: 0 misses over all
+redirect set R satisfies `Λ_{jν} > Λ_{iν}` for j ∈ R, i ∈ M(g)\R, so R is a top-k
+prefix of the tightest binders; (b) the monomer ghost needs `Λ_{lν} < Λ_{kl}` for
+every kept dimer row; (c) the dimer ghost needs `Λ_{mν} > Λ_{im}` and `> Λ_{km}`. Verified: 0 misses over all
 present configurations through n = 7 (`rule_completeness.jl`).
 
 ### Theorem K — every shadow is admissible
@@ -200,7 +201,7 @@ change-set"; the round-15 claim that the whole dimer-count profile is key-indepe
    d=3 at 1.32–1.34, d=4 at 1.43→1.68. `N(n) = Σ_d adm(n,d)·p(n,d)`, so a derivation
    of `p(n,d)` would settle the growth law. One case is **proved**: `p(n,1) = 1/(n−1)`
    exactly (with one dimer row, full-dimensionality forces its target to be the argmax
-   of `L(·,j)`). The `d ≥ 2` closed forms are open — four candidate formulas were tried
+   of `Λ(·,j)`, i.e. the argmin of the K_d column). The `d ≥ 2` closed forms are open — four candidate formulas were tried
    this session and all were wrong from arithmetic slips, so they are recorded as an
    open item with the raw counts rather than as results. Round 17 added three exact
    results (§5.14): `pres(n,1) = n`; `pres(n,2) = n(n+1)/2`; and the recursion

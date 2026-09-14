@@ -46,31 +46,40 @@ Answers and constraints given along the way (integrated):
 ## 1. The model
 
 Free species x = (x_1..x_n) monomers, y_ij dimers (i < j).
-Equilibrium (unit association constants):
+Equilibrium, with **K_ij the DISSOCIATION constant** (the package convention,
+`Examples/AB_regime_map`: "N = [1 1 -1] gives K = A*B/C = Kd"):
 
-    y_ij = K_ij x_i x_j      (log:  log y_ij - log x_i - log x_j = log K_ij)
+    y_ij = x_i x_j / K_ij    (log:  log x_i + log x_j - log y_ij = log K_ij)
+
+so **K_ij small = binding tight** (equivalently K_d small = tight).
 
 Conserved totals, one per monomer:
 
-    q_i = x_i + Σ_{j != i} y_ij = x_i (1 + Σ_{j != i} K_ij x_j)
+    q_i = x_i + Σ_{j != i} y_ij = x_i (1 + Σ_{j != i} x_j / K_ij)
 
 Package convention: q = Lx (L row i = e_i + Σ_j e_{D_ij}),
 N log x = log K (N row = e_i + e_j - e_{D_ij}). d = n, r = nC2,
 species count = n + nC2 = d + r.
 
+Throughout the theory notes we write Λ_ij := −ln K_ij ("affinity"; Λ large =
+tight) and use Λ in every condition. The formulas are those of the classical
+association-constant write-up with L_ij := ln K_ij replaced by Λ_ij; only the
+sign convention of the input differs, and every count (N(n), the dimer-count
+profile, the chamber structure) is invariant under the replacement.
+
 ## 2. Dominance configurations (regimes)
 
 Row i of q_i picks a dominant monomial: self (x_i) or D_ij
-(K_ij x_i x_j). Configuration = functional map f: [n] -> [n]:
+(x_i x_j / K_ij). Configuration = functional map f: [n] -> [n]:
 f(i) = i for monomer-dominant, f(i) = j != i for dimer-dominant.
 Regime map:
 
     log q = P_f log x + P_{0,f},   rows:
         monomer i:     e_i^T
-        dimer (i,j):   e_i^T + e_j^T,   constant log K_ij in P_{0,f}
+        dimer (i,j):   e_i^T + e_j^T,   constant -log K_ij in P_{0,f}
 
 Dominance conditions in u_j := log x_j (viewer potentials
-w_ij := u_j + log K_ij):
+w_ij := u_j - log K_ij =: u_j - Λ_ij;  Λ large = tight = w large):
 
     monomer row i:   for all j:  w_ij <= 0
     dimer row i via j:  w_ij >= 0  and  for all k:  w_ij >= w_ik
@@ -83,7 +92,8 @@ Boundary data of the whole system = the hyperplanes {w_ij = 0} and
 
 ## 3. Case n = 2 (known; see Examples/AB_regime_map)
 
-k := K_12, K_D := 1/k. Canonical coordinates (log(t_A/K_D), log(t_B/K_D)).
+K_D := K_12 (the dissociation constant itself). Canonical coordinates
+(log(t_A/K_D), log(t_B/K_D)).
 Regime table (polyhedral validity in log space):
 
 | f: (row A, row B) | monomial map | validity |
