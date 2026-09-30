@@ -1,8 +1,0 @@
-n=2: |complex| = 4  (t=0)
-n=2 -> 3:  |complex|=4  |repairable|=0  candidates=19  generated=16  brute=16  MATCH=true  [repair 0.26s, sieve 0.04s]
-n=3 -> 4:  |complex|=16  |repairable|=5  candidates=133  generated=61  brute=61  MATCH=true  [repair 0.0s, sieve 0.0s]
-n=4 -> 5:  |complex|=61  |repairable|=39  candidates=901  generated=229  brute=229  MATCH=true  [repair 0.02s, sieve 0.01s]
-n=5 -> 6:  |complex|=229  |repairable|=167  candidates=4626  generated=853  brute=853  MATCH=true  [repair 0.53s, sieve 0.07s]
-n=6 -> 7:  |complex|=853  |repairable|=741  candidates=23815  generated=3210  brute=3210  MATCH=true  [repair 10.7s, sieve 0.68s]
-n=7 -> 8:  |complex|=3210  |repairable|=2806  candidates=106625  generated=12021  brute=12021  MATCH=true  [repair 228.87s, sieve 8.45s]
-n=8 -> 9:  |complex|=12021  |repairable|=10646  candidates=467009  generated=45108  [repair 5057.41s, sieve 129.64s]
