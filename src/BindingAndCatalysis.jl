@@ -61,6 +61,7 @@ export get_Lcat
 #========================================================================================#
 
 _include_src("volume_calc.jl")
+_include_src("RTypes.jl")
 
 #========================================================================================#
 # Numerical integration cache
@@ -281,7 +282,7 @@ mutable struct BncRegime <: AbstractRegime
 
     # Fixed point information:
     H_bd::Union{SparseMatrixCSC{Float64, Int}, Nothing}
-    is_stable::Union{Nothing, Missing, Bool} # nothing=uncomputed, missing=undetermined
+    is_dstable::Union{Nothing, Missing, Bool} # nothing=uncomputed, missing=undetermined
     is_feasible::Bool
 
     # wKk̃2x mapping, the core matrix
@@ -328,7 +329,7 @@ mutable struct BncRegime <: AbstractRegime
             bind_rgm,
             catalysis_rgm,
             H_bd,
-            nothing, # is_stable: not computed
+            nothing, # is_dstable: not computed
             true, # is_feasible
             nothing, # H_inner
             nothing, # H0_inner
@@ -518,6 +519,7 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
     _regimes_affine_lock::ReentrantLock
     _integration_helper_lock::ReentrantLock
     _diagnostics::Dict{Symbol, Any}
+    _definition_revision::UInt64 # Changes to the model definition invalidate analysis contexts.
 
     # Numeric helpers
     direction::Int8 # direction of the binding reactions, determine the ray direction for invertible regime, calculated by sign of det[L;N]
@@ -566,6 +568,7 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
             ReentrantLock(),                 # _regimes_affine_lock
             ReentrantLock(),                 # _integration_helper_lock
             Dict{Symbol, Any}(),             # _diagnostics
+            UInt64(0),                      # _definition_revision
             direction,
             nothing,
             _L_helper,
@@ -604,12 +607,17 @@ _include_src("BncControl.jl")
 _include_src("BindingRegimeGraph.jl")
 _include_src("CatalysisRegimeGraph.jl")
 _include_src("BncRegimeGraph.jl")
+_include_src("utils", "recession_geometry.jl")
+_include_src("utils", "recession_graph.jl")
 
 # Higher-level workflows, rendering, and compatibility
 _include_src("FiberChamber.jl")
 _include_src("SIMO.jl")
 _include_src("symbolics.jl")
 _include_src("RegimeConstraints.jl")
+_include_src("RegimeAnalysis.jl")
+_include_src("RegimeIntegration.jl")
+_include_src("RegimeMonteCarlo.jl")
 _include_src("visualize.jl")
 _include_src("old_api.jl")
 

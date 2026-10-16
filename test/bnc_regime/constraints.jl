@@ -110,25 +110,9 @@ end
     @test all(rr.constraints === constraints for rr in restricted)
     @test all(rr.ambient_dim == size(constraints.basis, 2) for rr in restricted)
     sample = first(restricted)
-    legacy_constructed = RestrictedRegime(
-        sample.regime,
-        sample.constraints,
-        sample.chart,
-        sample.C,
-        sample.C0,
-        sample.nullity,
-        sample.poly,
-        sample.feasible,
-        sample.dim,
-        sample.ambient_dim,
-        sample.full_dim,
-        sample.reason,
-    )
-    @test (
-        legacy_constructed.strict_feasible,
-        legacy_constructed.strict_asymptotic,
-        legacy_constructed.boundary_only,
-    ) === (nothing, nothing, nothing)
+    @test sample.parameter_coordinates === constraints.parameter_coordinates
+    @test sample.full_dim == (sample.feasible && sample.dim == sample.ambient_dim)
+    @test sample.asymptotic == (sample.feasible && sample.recession_dim == sample.dim)
 
     pairs = stable_regime_intersections(rgms; constraints=constraints, full_dim=nothing)
     @test all(hasproperty(row, :regime_i) for row in pairs)
@@ -234,6 +218,17 @@ end
     @test hasproperty(summary, :max_stable_count)
     @test summary.full_dim_regimes >= summary.stable_full_dim_regimes
     @test summary.stable_full_dim_regimes == length(summary.profile.restricted_regimes)
+
+    gaussian_options = (; constraints=original_constraints, samples=32,
+        max_draws=512, rng_seed=4, mode=:asymptotic_R)
+    gaussian_profile = multistability_profile(model; gaussian_options...)
+    gaussian_summary = multistability_R_index(model; gaussian_options...)
+    @test gaussian_profile.measure_kind === :solid_angle
+    @test gaussian_profile.accepted_samples == 32
+    @test sum(values(gaussian_profile.stable_count_histogram)) == 32
+    @test sum(values(gaussian_profile.R_exact_stable_count)) ≈ 1.0
+    @test gaussian_summary.stable_count_histogram == gaussian_profile.stable_count_histogram
+    @test gaussian_summary.profile.measure_kind === :solid_angle
 end
 
 @testset "Strict Dominance Under Parameter Restriction" begin
@@ -289,7 +284,7 @@ end
     @test strict_words == expected_strict_words
 
     for rgm in regimes
-        rgm.is_stable = true
+        rgm.is_dstable = true
     end
     finite_profile = multistability_profile(
         model;

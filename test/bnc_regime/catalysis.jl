@@ -117,12 +117,12 @@
     @test length(show_expression_qcat(regular)) == cn.r_v
     @test length(show_expression_x(regular)) == model.n
 
-    stable_flag = is_stable(regular)
+    stable_flag = is_dstable(regular)
     stable_code = stability_code(regular)
     @test stable_flag === true || stable_flag === false || ismissing(stable_flag)
     @test stable_code in (-1, 0, 1)
     stability_recalculate_error = try
-        is_stable(regular; recalculate=false)
+        is_dstable(regular; recalculate=false)
         nothing
     catch error
         sprint(showerror, error)
@@ -130,7 +130,7 @@
     @test stability_recalculate_error ==
         "ArgumentError: keyword `recalculate` is no longer supported; use `recompute` instead."
     stability_return_code_error = try
-        is_stable(regular; return_code=true)
+        is_dstable(regular; return_code=true)
         nothing
     catch error
         sprint(showerror, error)
@@ -436,7 +436,7 @@ end
 
     low_bnc_rgm = first(bind_high)
     @test get_H_bd(low_bnc_rgm) isa AbstractMatrix
-    @test is_stable(low_bnc_rgm) === false
+    @test is_dstable(low_bnc_rgm) === false
     @test stability_code(low_bnc_rgm) == -1
     @test !isempty(show_condition_qKk(low_bnc_rgm))
     @test !isempty(show_condition_wKk(low_bnc_rgm))
@@ -454,7 +454,7 @@ end
 
     high_bnc_rgm = first(consistency_only)
     @test get_H_bd(high_bnc_rgm) isa AbstractMatrix
-    @test ismissing(is_stable(high_bnc_rgm))
+    @test ismissing(is_dstable(high_bnc_rgm))
     @test stability_code(high_bnc_rgm) == 0
     @test isnothing(high_bnc_rgm.H)
     @test isnothing(high_bnc_rgm.H0)

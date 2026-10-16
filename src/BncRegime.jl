@@ -7,15 +7,33 @@ export get_H_bd, get_H_bd_numerically, get_qcat_F_F0
 export get_affine_qKk2v, get_affine_x2Kk̃, get_affine_x2wKk̃, get_affine_xk2wKk̃k
 export get_affine_wKk2wKk̃k, get_affine_wKk2wKk̃, get_affine_wKk̃2x, get_affine_wKk̃k2xk
 export get_affine_wKk2x, get_affine_wKk2xk, get_affine_wKk2v, get_affine_wKk2qcat
-export judge_stability!, is_stable, stability_code
-export get_volume, get_volumes
+export judge_stability!, is_dstable, stability_code
+
+@inline function _bnc_cache_property(sym::Symbol)
+    if sym === :is_stable
+        Base.depwarn(
+            "The BncRegime cache field `is_stable` is deprecated; use `is_dstable` for the D-stability certificate.",
+            :is_stable,
+        )
+        return :is_dstable
+    end
+    return sym
+end
 
 function Base.getproperty(model::BncRegime, sym::Symbol)
     if sym === :perm
         return get_binding_perm(model), get_catalysis_perm(model)
     end
-    return getfield(model, sym)
+    return getfield(model, _bnc_cache_property(sym))
 end
+
+function Base.setproperty!(model::BncRegime, sym::Symbol, value)
+    field = _bnc_cache_property(sym)
+    return setfield!(model, field, convert(fieldtype(BncRegime, field), value))
+end
+
+Base.propertynames(::BncRegime, private::Bool=false) =
+    (fieldnames(BncRegime)..., :perm, :is_stable)
 
 function get_fixed_point_perm(args...; kwargs...)
     let
@@ -39,7 +57,13 @@ function get_H_bd_numerically(rgm::BncRegime)
     return sparse(Float64.(PΠ * H_bind[:, 1:r_v]))
 end
 
-# Determine the stability of a Binding-Catalysis regime.
+"""
+    judge_stability!(rgm::BncRegime; kwargs...)
+
+Compute and cache the D-stability certificate returned by `is_dstable`.
+This tests the regime's `H_bd` matrix, rather than a specified finite steady-state
+Jacobian. See `hbd_source(rgm)` for the matrix's derivative provenance.
+"""
 function judge_stability!(rgm::BncRegime; kwargs...)
     isnothing(rgm.H_bd) && (rgm.H_bd = get_H_bd_numerically(rgm))
     H_bd = rgm.H_bd
@@ -47,21 +71,28 @@ function judge_stability!(rgm::BncRegime; kwargs...)
     state = judge_dstable(H_bd; kwargs...)
     (state isa Bool || ismissing(state)) ||
         error("judge_dstable returned unsupported result $(repr(state)).")
-    rgm.is_stable = state
-    return rgm.is_stable
+    rgm.is_dstable = state
+    return rgm.is_dstable
 end
 
-function _stability_state(rgm::BncRegime; recompute::Bool=false, kwargs...)
+function _dstability_state(rgm::BncRegime; recompute::Bool=false, kwargs...)
     _reject_stability_keywords(kwargs)
-    return if recompute || isnothing(rgm.is_stable)
+    return if recompute || isnothing(rgm.is_dstable)
         judge_stability!(rgm; kwargs...)
     else
-        rgm.is_stable
+        rgm.is_dstable
     end
 end
 
+"""
+    stability_code(rgm::BncRegime; recompute=false, kwargs...)
+
+Legacy numeric view of `is_dstable`: `true`, `false`, and `missing` map to
+`1`, `-1`, and `0`. A code of `-1` does not establish instability throughout
+the regime.
+"""
 function stability_code(rgm::BncRegime; recompute::Bool=false, kwargs...)
-    state = _stability_state(rgm; recompute=recompute, kwargs...)
+    state = _dstability_state(rgm; recompute=recompute, kwargs...)
     return if state === true
         1
     elseif state === false
@@ -75,12 +106,28 @@ function stability_code(model::Bnc, bind, cat; kwargs...)
     return stability_code(get_bnc_regime(model, bind, cat; check=true); kwargs...)
 end
 
-function is_stable(rgm::BncRegime; recompute::Bool=false, kwargs...)
-    return _stability_state(rgm; recompute=recompute, kwargs...)
+"""
+    is_dstable(rgm::BncRegime; recompute=false, kwargs...) -> Union{Bool, Missing}
+    is_dstable(model::Bnc, bind, cat; kwargs...)
+
+Return the D-stability certificate for the regime's `H_bd` matrix. `true`
+certifies that `D * H_bd` is Hurwitz for every positive diagonal matrix `D`.
+`false` certifies that this universal property fails; it does not establish
+instability for every scaling, every parameter in the regime, or a specified
+physical steady state. `missing` means that the available numerical criteria
+did not obtain a certificate.
+
+The result is cached in `rgm.is_dstable`; `nothing` denotes an uncomputed cache.
+Use `recompute=true` to refresh it and `hbd_source(rgm)` to inspect derivative
+provenance. Binding-only `BindRegime` objects return `true` by convention; query
+the matched `BncRegime` when catalysis is present.
+"""
+function is_dstable(rgm::BncRegime; recompute::Bool=false, kwargs...)
+    return _dstability_state(rgm; recompute=recompute, kwargs...)
 end
 
-function is_stable(model::Bnc, bind, cat; kwargs...)
-    return is_stable(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+function is_dstable(model::Bnc, bind, cat; kwargs...)
+    return is_dstable(get_bnc_regime(model, bind, cat; check=true); kwargs...)
 end
 
 get_qcat_F_F0(rgm::BncRegime) = get_affine_wKk2qcat(rgm)
@@ -464,7 +511,7 @@ end
 function summary_regime(rgm::BncRegime)
     rgm = get_bnc_regime(rgm)
     println(
-        "bind_idx=$(get_idx(rgm.bind_rgm)), cat_idx=$(get_idx(rgm.catalysis_rgm)), nlt=$(rgm.nlt), stable=$(is_stable(rgm))",
+        "bind_idx=$(get_idx(rgm.bind_rgm)), cat_idx=$(get_idx(rgm.catalysis_rgm)), nlt=$(rgm.nlt), dstable=$(is_dstable(rgm))",
     )
     println("Binding / catalysis conditions in (x, k):")
     display.(show_condition_xk(rgm; kind=:binding, log_space=false))

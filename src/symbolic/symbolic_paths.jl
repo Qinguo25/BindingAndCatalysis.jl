@@ -60,68 +60,112 @@ end
 struct PathRow{I, P, V}
     id::I
     path::P
-    volume::V
+    estimate::V
 end
 
 function _normalize_rows(
-    paths::AbstractVector{<:AbstractVector}; ids=nothing, volumes=nothing
+    paths::AbstractVector{<:AbstractVector}; ids=nothing, estimates=nothing,
+    max_rows::Union{Integer, Nothing}=nothing,
 )
     n = length(paths)
-    ids === nothing && (ids = collect(1:n))
-    volumes === nothing && (volumes = fill(nothing, n))
-    @assert length(ids) == n "ids length must match paths length"
-    @assert length(volumes) == n "volumes length must match paths length"
-    rows = Vector{PathRow}(undef, n)
-    @inbounds for i in 1:n
-        rows[i] = PathRow(ids[i], paths[i], volumes[i])
+    ids === nothing || @assert length(ids) == n "ids length must match paths length"
+    estimates === nothing || @assert length(estimates) == n "estimates length must match paths length"
+    shown = _path_display_count(n, max_rows, :max_rows)
+    rows = Vector{PathRow}(undef, shown)
+    @inbounds for i in 1:shown
+        rows[i] = PathRow(ids === nothing ? i : ids[i], paths[i],
+                         estimates === nothing ? nothing : estimates[i])
     end
     return rows
 end
 
-function print_paths(
-    rows::AbstractVector{<:PathRow}; prefix::AbstractString="", digits::Int=3, io::IO=stdout
-)
-    isempty(rows) && return nothing
-    id_strs = [repr(r.id) for r in rows]
-    path_strs = [format_arrow(r.path; prefix=prefix, digits=digits) for r in rows]
-    id_width = max(8, maximum(length.(id_strs)))
-    path_width = max(10, maximum(length.(path_strs)))
-    for (r, id_s, path_s) in zip(rows, id_strs, path_strs)
-        if r.volume === nothing
-            Printf.@printf(io, "Path %-*s  %-*s\n", id_width, id_s, path_width, path_s)
-        else
-            @assert typeof(r.volume) <: Volume
-            v = r.volume.mean
-            e = sqrt(r.volume.var)
-            Printf.@printf(
-                io,
-                "Path %-*s  %-*s  Volume: %.4f ± %.4f\n",
-                id_width,
-                id_s,
-                path_width,
-                path_s,
-                v,
-                e
-            )
-        end
-    end
+function _format_R_estimate(estimate)
+    value = ismissing(estimate.R) ? "missing" : Printf.@sprintf("%.4g", estimate.R)
+    error = ismissing(estimate.error) ? "missing" : Printf.@sprintf("%.3g", estimate.error)
+    return "R: $value, error: $error ($(estimate.error_kind); $(estimate.status))"
+end
+
+function _path_display_count(n::Integer, limit, name::Symbol)
+    isnothing(limit) && return n
+    limit isa Integer && limit >= 0 ||
+        throw(ArgumentError("$name must be a nonnegative integer or nothing."))
+    return min(n, limit)
+end
+
+function _path_id_preview(id, max_items)
+    id isa AbstractVector || return repr(id)
+    shown = _path_display_count(length(id), max_items, :max_items)
+    shown == length(id) && return repr(id)
+    # Take the preview before rendering: a group can contain millions of IDs.
+    prefix = join((repr(item) for item in Iterators.take(id, shown)), ", ")
+    return "[" * (isempty(prefix) ? "" : prefix * ", ") *
+           "… ($(length(id) - shown) more IDs)]"
+end
+
+function _path_arrow_preview(path; prefix, digits, max_items)
+    shown = _path_display_count(length(path), max_items, :max_items)
+    shown == length(path) && return format_arrow(path; prefix, digits)
+    text = format_arrow(collect(Iterators.take(path, shown)); prefix, digits)
+    return (isempty(text) ? "" : text * " → ") *
+           "… ($(length(path) - shown) more steps)"
+end
+
+function _print_omitted_path_rows(io, total, shown)
+    shown < total && println(io, "… ", total - shown, " more rows.")
     return nothing
 end
 
 function print_paths(
-    paths::AbstractVector{<:AbstractVector}; volumes=nothing, ids=nothing, kwargs...
+    rows::AbstractVector{<:PathRow}; prefix::AbstractString="", digits::Int=3,
+    io::IO=stdout, max_rows::Union{Integer, Nothing}=nothing,
+    max_items::Union{Integer, Nothing}=nothing,
 )
-    return print_paths(_normalize_rows(paths; volumes=volumes, ids=ids); kwargs...)
+    shown = _path_display_count(length(rows), max_rows, :max_rows)
+    _path_display_count(0, max_items, :max_items)
+    shown == 0 && return _print_omitted_path_rows(io, length(rows), shown)
+    visible = @view rows[1:shown]
+    id_strs = [_path_id_preview(r.id, max_items) for r in visible]
+    path_strs = [_path_arrow_preview(r.path; prefix, digits, max_items) for r in visible]
+    id_width = max(8, maximum(length.(id_strs)))
+    path_width = max(10, maximum(length.(path_strs)))
+    for (r, id_s, path_s) in zip(visible, id_strs, path_strs)
+        if r.estimate === nothing
+            Printf.@printf(io, "Path %-*s  %-*s\n", id_width, id_s, path_width, path_s)
+        else
+            Printf.@printf(
+                io,
+                "Path %-*s  %-*s  %s\n",
+                id_width,
+                id_s,
+                path_width,
+                path_s,
+                _format_R_estimate(r.estimate)
+            )
+        end
+    end
+    _print_omitted_path_rows(io, length(rows), shown)
+    return nothing
 end
 
-function print_path(path::AbstractVector; id=nothing, volume=nothing, kwargs...)
+function print_paths(
+    paths::AbstractVector{<:AbstractVector}; estimates=nothing, ids=nothing,
+    max_rows::Union{Integer, Nothing}=nothing, io::IO=stdout, kwargs...
+)
+    estimates, options = _legacy_path_estimates(estimates, kwargs; plural=true)
+    rows = _normalize_rows(paths; estimates, ids, max_rows)
+    print_paths(rows; io, options...)
+    return _print_omitted_path_rows(io, length(paths), length(rows))
+end
+
+function print_path(path::AbstractVector; id=nothing, estimate=nothing, kwargs...)
+    estimate, options = _legacy_path_estimates(estimate, kwargs; plural=false)
     return print_paths(
         _normalize_rows(
             [path];
             ids=id === nothing ? nothing : [id],
-            volumes=volume === nothing ? nothing : [volume],
+            estimates=estimate === nothing ? nothing : [estimate],
         );
-        kwargs...,
+        options...,
     )
 end
 

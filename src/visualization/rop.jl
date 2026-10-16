@@ -28,7 +28,7 @@ function draw_ROP(
     regular_color="#CCFFCC",
     emphasize_color="#FF0000",
 )
-    V = get_binding_indices(model; singular=1)
+    V = get_binding_indices(model; max_nullity=1)
     V_non_singular = filter(v -> !is_singular(model, v), V)
     V_singular = filter(v -> is_singular(model, v), V)
 

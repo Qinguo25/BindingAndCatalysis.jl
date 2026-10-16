@@ -107,6 +107,39 @@ function is_feasible(grh::SIMOPaths, pth)
     return grh.path_feasible[idx]::Bool
 end
 
+function _filter_asymptotic_paths!(grh::SIMOPaths)
+    conditions = get_polyhedra(grh)
+    n_base = base_dimension(grh.fiber_problem)
+    keep = findall(conditions) do condition
+        geometry = recession_geometry(condition)
+        geometry.feasible && geometry.recession_dim == n_base
+    end
+    grh.rgm_paths = grh.rgm_paths[keep]
+    grh.path_polys = grh.path_polys[keep]
+    grh.path_polys_is_calc = grh.path_polys_is_calc[keep]
+    grh.path_feasible = grh.path_feasible[keep]
+    # Volumes have not been evaluated during construction.
+    grh.path_volume = Vector{Volume}(undef, length(keep))
+    grh.path_volume_is_calc = falses(length(keep))
+    grh.paths_dict = nothing
+    grh.sources = unique(Int(first(path)) for path in grh.rgm_paths)
+    grh.sinks = unique(Int(last(path)) for path in grh.rgm_paths)
+    grh.qK_grh = graph_from_paths(grh.rgm_paths, n_regimes(grh.bn))
+    # All retained path conditions are already owned by path_polys. Drop the
+    # subpath caches used during filtering and synchronize the backend graph.
+    old_backend = grh.condition_backend
+    backend = Axis1DPairMemoBackend(_build_axis1d_problem(
+        grh.bn, grh.change_qK_idx, grh.qK_grh, grh.sources, grh.sinks
+    ))
+    for edge in edges(grh.qK_grh)
+        key = _undirected_pair_key(src(edge), dst(edge))
+        haskey(old_backend.interface_prisms, key) &&
+            (backend.interface_prisms[key] = old_backend.interface_prisms[key])
+    end
+    grh.condition_backend = backend
+    return grh
+end
+
 function get_conditional_slice_types(
     grh::SIMOPaths, pth_idx::Union{AbstractVector, Nothing}=nothing
 )
@@ -123,49 +156,4 @@ function get_conditional_slice_types(
             status.full_dim,
         )
     end
-end
-
-function _resolve_simo_rebase_mat(grh::SIMOPaths; rebase_K::Bool=false, rebase_mat=nothing)
-    if !isnothing(rebase_mat)
-        @assert !rebase_K "Cannot specify both rebase_K and providing rebase_mat"
-        return rebase_mat
-    elseif rebase_K
-        bn = get_binding_network(grh)
-        Q = rebase_mat_lgK(bn.N)
-        return blockdiag(spdiagm(fill(Rational(1), bn.d - 1)), Q)
-    else
-        return nothing
-    end
-end
-
-function get_volumes(
-    grh::SIMOPaths,
-    pth_idx::Union{AbstractVector, Nothing}=nothing;
-    rebase_K=false,
-    rebase_mat=nothing,
-    recompute=false,
-    kwargs...,
-)
-    _reject_renamed_keywords(kwargs)
-    path_idxs = get_indices(grh, pth_idx)
-    path_idxs_to_calculate = _path_indices_to_calculate(
-        grh.path_volume_is_calc, path_idxs; recompute=recompute
-    )
-
-    if !isempty(path_idxs_to_calculate)
-        resolved_rebase_mat = _resolve_simo_rebase_mat(
-            grh; rebase_K=rebase_K, rebase_mat=rebase_mat
-        )
-        polys = get_polyhedra(grh, path_idxs_to_calculate)
-        rlts = calc_volume(polys; rebase_mat=resolved_rebase_mat, kwargs...)
-        for (i, idx) in enumerate(path_idxs_to_calculate)
-            grh.path_volume[idx] = rlts[i]
-            grh.path_volume_is_calc[idx] = true
-        end
-    end
-    return grh.path_volume[path_idxs]
-end
-
-function get_volume(grh::SIMOPaths, pth; kwargs...)
-    return get_volumes(grh, [get_idx(grh, pth)]; kwargs...)[1]
 end

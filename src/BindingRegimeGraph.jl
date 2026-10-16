@@ -3,7 +3,6 @@ export get_path, get_edge, get_intersect
 export get_neighbor_graph_x, get_neighbor_graph_qK, get_neighbor_graph
 export get_sources, get_sinks, get_sources_sinks
 export get_RO_path, group_sum, get_RO_paths, summary_RO_path
-export get_volume
 
 #------------------------------------------------------------------------------
 #                  Getting the Graph of of regimes
@@ -80,7 +79,7 @@ get_binding_network(grh::RegimeGraph, args...) = grh.bn
 
 Return the x-space neighbor graph for a vertex graph.
 """
-function get_neighbor_graph_x(grh::RegimeGraph)
+function get_neighbor_graph_x(grh::RegimeGraph; asymptotic::Bool=false)
     n = length(grh.neighbors)
     g = SimpleGraph(n)
     for (i, edges) in enumerate(grh.neighbors)
@@ -88,14 +87,16 @@ function get_neighbor_graph_x(grh::RegimeGraph)
             add_edge!(g, i, e.to)
         end
     end
-    return g
+    return asymptotic ? _filter_recession_edges(grh, g) : g
 end
 """
     get_neighbor_graph_qK(grh::RegimeGraph; both_side=false) -> SimpleDiGraph
 
 Return the qK-space neighbor graph for a vertex graph.
 """
-get_neighbor_graph_qK(grh::RegimeGraph; both_side::Bool=false)::SimpleDiGraph =
+get_neighbor_graph_qK(
+    grh::RegimeGraph; both_side::Bool=false, asymptotic::Bool=false,
+)::SimpleDiGraph =
     let
         qK_grh = let # construct the qK_graph
             Bnc = get_binding_network(grh)
@@ -115,7 +116,7 @@ get_neighbor_graph_qK(grh::RegimeGraph; both_side::Bool=false)::SimpleDiGraph =
             g
         end
 
-        return qK_grh
+        return asymptotic ? _filter_recession_edges(grh, qK_grh) : qK_grh
     end
 
 """
@@ -123,7 +124,8 @@ get_neighbor_graph_qK(grh::RegimeGraph; both_side::Bool=false)::SimpleDiGraph =
 
 Return the x-space neighbor graph for a model.
 """
-get_neighbor_graph_x(args...) = get_neighbor_graph_x(get_regimes_graph!(args...))
+get_neighbor_graph_x(args...; kwargs...) =
+    get_neighbor_graph_x(get_regimes_graph!(args...); kwargs...)
 """
     get_neighbor_graph_qK(bnc::Bnc; kwargs...) -> SimpleDiGraph
 

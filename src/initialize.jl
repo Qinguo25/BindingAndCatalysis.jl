@@ -172,6 +172,9 @@ function update_catalysis!(
         Π2
     end
 
+    # A definition update may replace coordinates and shared regime catalogs.
+    # Increment before the first mutation, including updates which fail later.
+    model._definition_revision += UInt64(1)
     if !isnothing(q_picked)
         q_idx = locate_sym_qK.(Ref(model), q_picked)
         new_order = vcat(q_idx, setdiff(1:(model.d), q_idx))
@@ -200,6 +203,7 @@ end
 #========================================================================================#
 
 function fix_bn_catalysis!(bn::Bnc, new_ord::Vector{Int}, L_Γ::AbstractMatrix{Int}, w_sym)
+    bn._definition_revision += UInt64(1)
     d_dep = size(L_Γ, 2)
     d_cat_full = length(new_ord)
     d_cat = d_cat_full - d_dep
@@ -400,8 +404,8 @@ function _print_bnc_summary(io::IO, model::Bnc; final_newline::Bool=true)
     println(io, "Number of species (n): ", model.n)
     println(io, "Number of conserved quantities (d): ", model.d)
     println(io, "Number of reactions (r): ", model.r)
-    println(io, "L matrix: ", model.L)
-    println(io, "N matrix: ", model.N)
+    println(io, "L matrix: ", repr(model.L))
+    println(io, "N matrix: ", repr(model.N))
     direction_label = if model.direction > 0
         "forward"
     elseif model.direction < 0

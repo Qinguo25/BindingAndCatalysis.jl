@@ -205,25 +205,19 @@ function get_node_colors(
 end
 
 function get_node_labels(model::Bnc)
-    return (x -> strip_before_bracket(repr(model.x_sym[x]))).(getfield.(
-        _bind_regimes_data(model), :perm
-    ))
+    return [
+        join(getproperty.(dominance_labels(rgm).q, :text), "\n")
+        for rgm in _bind_regimes_data(model)
+    ]
 end
 
 function get_node_size(model::Bnc; default_node_size=50, asymptotic=true, kwargs...)
-    vals = (x -> x.mean).(get_volumes(model; asymptotic=asymptotic, kwargs...))
-    zero_volume_idx = if asymptotic
-        non_asym_idx = get_binding_indices(model; singular=nothing, asymptotic=false)
-        singular_asym_idx = get_binding_indices(model; singular=true, asymptotic=true)
-        vcat(non_asym_idx, singular_asym_idx)
-    else
-        get_binding_indices(model; singular=true, asymptotic=nothing)
-    end
-
-    n_data = length(vals) - length(zero_volume_idx)
-    volume = vals .* n_data .* default_node_size^2
-    volume[zero_volume_idx] .= default_node_size^2
-    return Dict(i => sqrt(volume[i]) for i in eachindex(volume))
+    result = calc_R(analyze_regimes(model; coordinates=:qK); asymptotic, kwargs...)
+    n_positive = count(value -> !ismissing(value.R) && value.R > 0,
+        values(result.per_region))
+    return Dict(id => (ismissing(value.R) || value.R <= 0 ? default_node_size :
+        default_node_size * sqrt(value.R * n_positive))
+        for (id, value) in result.per_region)
 end
 
 @inline function _node_subset_by_nullity(model::Bnc; hide_nullity_ge_2::Bool=false)
@@ -313,20 +307,18 @@ function _regime_graph_edge_labels(
     return labels
 end
 
-function _dominant_symbol_text(row, syms)
-    idxs = findall(!iszero, vec(row))
-    isempty(idxs) && return "1"
-    return join(_render_graph_symbolic.(syms[idxs]), "*")
+function _catalysis_node_label(rgm::CatalysisRegime)
+    labels = dominance_labels(rgm)
+    return join(getproperty.([labels.f_plus; labels.f_minus], :text), "\n")
 end
 
-function _catalysis_node_label(rgm::CatalysisRegime)
-    rgm = get_catalysis_regime(rgm)
-    cn = get_catalysis_network(rgm)
-    P = get_P_pos_neg(rgm)
-    syms = v_sym(cn)
-    pos = [_dominant_symbol_text(P[i, :], syms) for i in 1:(cn.r_v)]
-    neg = [_dominant_symbol_text(P[cn.r_v + i, :], syms) for i in 1:(cn.r_v)]
-    return "f+=(" * join(pos, ", ") * ")\nf-=(" * join(neg, ", ") * ")"
+function _regime_index_text_offset(plot, labels, node_sizes)
+    fontsize = plot.ilabels_fontsize[]
+    fontsize = fontsize isa Real ? Float64(fontsize) : maximum(Float64.(fontsize))
+    line_count = maximum((count(==('\n'), string(label)) + 1 for label in labels); init=1)
+    label_half_height = 0.625 * fontsize * line_count
+    node_radius = maximum(Float64.(node_sizes); init=0.0) / 2
+    return (0, ceil(Int, max(label_half_height, node_radius) + 8))
 end
 
 function _regime_graph_node_labels(grh::RegimeGraph)
@@ -338,9 +330,11 @@ function _regime_graph_node_labels(grh::RegimeGraph)
     elseif kind === :catalysis
         return _catalysis_node_label.(get_catalysis_regimes(grh.bn))
     else
-        n_bind = n_bind_regimes(grh.bn)
-        n_cat = n_catalysis_regimes(grh.bn)
-        return ["B$(b)/C$(c)" for c in 1:n_cat for b in 1:n_bind]
+        return [
+            let labels = dominance_labels(rgm)
+                join(getproperty.([labels.q; labels.f_plus; labels.f_minus], :text), "\n")
+            end for rgm in get_bnc_regimes(grh.bn; feasible=nothing)
+        ]
     end
 end
 
@@ -464,6 +458,14 @@ function _filter_edge_labels_for_nodes(
     end
 end
 
+function _edge_attributes_by_identity(value, graph::AbstractGraph)
+    value isa AbstractVector || return value
+    length(value) == ne(graph) || throw(DimensionMismatch(
+        "per-edge attributes have length $(length(value)); expected $(ne(graph)).",
+    ))
+    return Dict(edge => attribute for (edge, attribute) in zip(edges(graph), value))
+end
+
 @inline function _hide_isolated_nodes(
     grh::AbstractGraph, nodes::AbstractVector{<:Integer}; hide::Bool=false
 )
@@ -516,12 +518,23 @@ function draw_graph(
     grh::SIMOPaths;
     layout=nothing,
     edge_labels=nothing,
+    edge_linestyle=nothing,
+    asymptotic::Bool=grh.asymptotic,
     use_x_space_neighbor_layout::Bool=true,
     plot_dim::Integer=2,
     kwargs...,
 )
     bn = get_binding_network(grh)
     qk_grh = get_neighbor_graph_qK(grh)
+    edge_labels = _edge_attributes_by_identity(edge_labels, qk_grh)
+    edge_linestyle = _edge_attributes_by_identity(edge_linestyle, qk_grh)
+    styles = _simo_recession_edge_styles(grh, qk_grh)
+    if asymptotic
+        qk_grh = copy(qk_grh)
+        for (edge, style) in styles
+            style === :solid || rem_edge!(qk_grh, src(edge), dst(edge))
+        end
+    end
     edge_labels = if isnothing(edge_labels)
         get_edge_labels(bn; lhs_idx=grh.change_qK_idx, log_space=false)
     else
@@ -531,6 +544,7 @@ function draw_graph(
         bn,
         qk_grh;
         edge_labels=edge_labels,
+        edge_linestyle=isnothing(edge_linestyle) ? styles : edge_linestyle,
         layout=layout,
         use_x_space_neighbor_layout=use_x_space_neighbor_layout,
         plot_dim=plot_dim,
@@ -559,6 +573,8 @@ function draw_graph(
     node_posi=nothing,
     node_size=nothing,
     edge_labels=nothing,
+    edge_linestyle=nothing,
+    asymptotic::Bool=false,
     node_labels=nothing,
     node_colors=nothing,
     add_rgm_idx::Bool=true,
@@ -587,7 +603,12 @@ function draw_graph(
     end
 
     grh = get_neighbor_graph(rgm_grh; edge_space=chart)
+    edge_labels = _edge_attributes_by_identity(edge_labels, grh)
+    edge_linestyle = _edge_attributes_by_identity(edge_linestyle, grh)
+    asymptotic && (grh = _filter_recession_edges(rgm_grh, grh))
     full_grh = grh
+    edge_linestyle = isnothing(edge_linestyle) ?
+        _recession_edge_styles(rgm_grh, full_grh) : edge_linestyle
     layout_grh_full = if use_primary_space_neighbor_layout
         get_neighbor_graph(rgm_grh; edge_space=layout_chart)
     else
@@ -624,6 +645,7 @@ function draw_graph(
         grh, _ = induced_subgraph(grh, keep_nodes)
         layout_grh, _ = induced_subgraph(layout_grh_full, keep_nodes)
         edge_labels = _filter_edge_labels_for_nodes(edge_labels, full_grh, keep_nodes)
+        edge_linestyle = _filter_edge_labels_for_nodes(edge_linestyle, full_grh, keep_nodes)
         posi = if isnothing(node_posi)
             get_node_positions(layout_grh; layout=layout, plot_dim=plot_dim)
         else
@@ -636,6 +658,11 @@ function draw_graph(
         edge_labels isa Dict && (
             edge_labels = _filter_edge_labels_for_nodes(
                 edge_labels, full_grh, collect(1:nv(full_grh))
+            )
+        )
+        edge_linestyle isa Dict && (
+            edge_linestyle = _filter_edge_labels_for_nodes(
+                edge_linestyle, full_grh, collect(1:nv(full_grh))
             )
         )
         posi = if isnothing(node_posi)
@@ -666,6 +693,7 @@ function draw_graph(
         arrow_size=20,
         arrow_shift=0.8,
         edge_color=(:black, 0.7),
+        edge_linestyle=edge_linestyle,
         kwargs...,
     )
     if ax isa Axis
@@ -677,10 +705,14 @@ function draw_graph(
     if plot_dim == 3
         add_nodes_text!(ax, p, node_labels; align=(:center, :center), offset=(0, 0))
         add_rgm_idx && add_nodes_text!(
-            ax, p, regime_idx_texts; align=(:center, :bottom), offset=(0, 10)
+            ax, p, regime_idx_texts; align=(:center, :bottom),
+            offset=_regime_index_text_offset(p, node_labels, node_size_vec),
         )
     else
-        add_rgm_idx && add_nodes_text!(ax, p, regime_idx_texts)
+        add_rgm_idx && add_nodes_text!(
+            ax, p, regime_idx_texts;
+            offset=_regime_index_text_offset(p, node_labels, node_size_vec),
+        )
     end
     return f, ax, p
 end
@@ -702,7 +734,7 @@ encode regime type, and optional edge labels can show symbolic interface conditi
 
   - `default_node_size=50`: Reference node size when `node_size` is not provided.
   - `node_posi=nothing`: Explicit node positions. Otherwise a layout is computed.
-  - `node_size=nothing`: Explicit node sizes. Otherwise derived from regime volumes.
+  - `node_size=nothing`: Explicit node sizes. Otherwise derived from regime R values.
   - `edge_labels=nothing`: Edge labels. If omitted, symbolic interface labels are generated.
   - `node_labels=nothing`: Override node labels.
   - `node_colors=nothing`: Override node colors.
@@ -728,6 +760,8 @@ function draw_graph(
     node_posi=nothing,
     node_size=nothing,
     edge_labels=nothing,
+    edge_linestyle=nothing,
+    asymptotic::Bool=false,
     node_labels=nothing,
     node_colors=nothing,
     add_rgm_idx::Bool=true,
@@ -755,6 +789,8 @@ function draw_graph(
             node_posi=node_posi,
             node_size=node_size,
             edge_labels=edge_labels,
+            edge_linestyle=edge_linestyle,
+            asymptotic=asymptotic,
             node_labels=node_labels,
             node_colors=node_colors,
             add_rgm_idx=add_rgm_idx,
@@ -770,7 +806,13 @@ function draw_graph(
         )
     end
     grh = isnothing(grh) ? get_neighbor_graph_qK(model) : grh
+    edge_labels = _edge_attributes_by_identity(edge_labels, grh)
+    edge_linestyle = _edge_attributes_by_identity(edge_linestyle, grh)
+    rgm_graph = get_regimes_graph!(model)
+    asymptotic && (grh = _filter_recession_edges(rgm_graph, grh))
     full_grh = grh
+    edge_linestyle = isnothing(edge_linestyle) ?
+        _recession_edge_styles(rgm_graph, full_grh) : edge_linestyle
     layout_grh_full = use_x_space_neighbor_layout ? get_neighbor_graph_x(model) : full_grh
     layout = isnothing(layout) ? _default_graph_layout(plot_dim) : layout
     P = _point_type(plot_dim)
@@ -796,6 +838,7 @@ function draw_graph(
         grh, _ = induced_subgraph(grh, keep_nodes)
         layout_grh, _ = induced_subgraph(layout_grh_full, keep_nodes)
         edge_labels = _filter_edge_labels_for_nodes(edge_labels, full_grh, keep_nodes)
+        edge_linestyle = _filter_edge_labels_for_nodes(edge_linestyle, full_grh, keep_nodes)
         posi = if isnothing(node_posi)
             get_node_positions(layout_grh; layout=layout, plot_dim=plot_dim)
         else
@@ -808,6 +851,11 @@ function draw_graph(
         edge_labels isa Dict && (
             edge_labels = _filter_edge_labels_for_nodes(
                 edge_labels, full_grh, collect(1:nv(full_grh))
+            )
+        )
+        edge_linestyle isa Dict && (
+            edge_linestyle = _filter_edge_labels_for_nodes(
+                edge_linestyle, full_grh, collect(1:nv(full_grh))
             )
         )
         posi = if isnothing(node_posi)
@@ -843,6 +891,7 @@ function draw_graph(
         arrow_size=20,
         arrow_shift=0.8,
         edge_color=(:black, 0.7),
+        edge_linestyle=edge_linestyle,
         kwargs...,
     )
     if ax isa Axis
@@ -854,10 +903,14 @@ function draw_graph(
     if plot_dim == 3
         add_nodes_text!(ax, p, node_labels; align=(:center, :center), offset=(0, 0))
         add_rgm_idx && add_nodes_text!(
-            ax, p, regime_idx_texts; align=(:center, :bottom), offset=(0, 10)
+            ax, p, regime_idx_texts; align=(:center, :bottom),
+            offset=_regime_index_text_offset(p, node_labels, node_size_vec),
         )
     else
-        add_rgm_idx && add_nodes_text!(ax, p, regime_idx_texts)
+        add_rgm_idx && add_nodes_text!(
+            ax, p, regime_idx_texts;
+            offset=_regime_index_text_offset(p, node_labels, node_size_vec),
+        )
     end
     return f, ax, p
 end

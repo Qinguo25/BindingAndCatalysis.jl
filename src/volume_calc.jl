@@ -1,41 +1,35 @@
 """
     Volume
 
-Estimated volume with an uncertainty encoded as variance.
+Compatibility container for historical cached values. New integrations return
+`RResult`/`REstimate` and never read or write this unconfigured source cache.
+The second stored number in old estimates was not consistently a variance.
 """
 struct Volume
     mean::Float64
     var::Float64
 end
-"""
-    fetch_mean_re(V::Volume) -> (Float64, Float64)
-
-Return `(mean, relative_error)` for a `Volume`.
-"""
-@inline function fetch_mean_re(V::Volume)
-    relerr = iszero(V.mean) ? (iszero(V.var) ? 0.0 : Inf) : (sqrt(V.var) / V.mean)
-    return V.mean, relerr
+function Base.getproperty(value::Volume, name::Symbol)
+    name === :var && throw(ArgumentError(
+        "Volume.var has no consistent variance meaning: historical estimates stored a squared confidence half-width. Recompute with calc_R and inspect .error and .error_kind; do not take sqrt of an integration error.",
+    ))
+    return getfield(value, name)
 end
 
-function _volume_summary_string(V::Volume)
-    mean, relerr = fetch_mean_re(V)
-    relpct = isfinite(relerr) ? Printf.@sprintf("%.2f%%", relerr * 100) : string(relerr)
-    return Printf.@sprintf(
-        "Volume(Mean=%.3e, STD=%.3e, RelError=%s)", mean, sqrt(V.var), relpct,
-    )
+function Base.show(io::IO, value::Volume)
+    print(io, "Volume(legacy_mean=", getfield(value, :mean),
+        ", legacy_uncertainty_storage=", getfield(value, :var),
+        "; recompute with calc_R)")
 end
+fetch_mean_re(::Volume) = throw(ArgumentError(
+    "fetch_mean_re is unavailable for historical Volume uncertainty. Use calc_R(...).R and .error.",
+))
 
-Base.display(V::Volume) = _volume_summary_string(V)
-Base.show(io::IO, V::Volume) = print(io, _volume_summary_string(V))
-
-Base.:+(v1::Volume, v2::Volume) = Volume(v1.mean + v2.mean, v1.var + v2.var)
-Base.:-(v1::Volume, v2::Volume) = Volume(v1.mean - v2.mean, v1.var + v2.var)
-Base.isless(a::Volume, b::Volume) = isless((a.mean, a.var), (b.mean, b.var))
-Base.:(==)(a::Volume, b::Volume) = a.mean == b.mean && a.var == b.var
-Base.hash(v::Volume, h::UInt) = hash((v.mean, v.var), h)
+Base.:(==)(a::Volume, b::Volume) =
+    getfield(a, :mean) == getfield(b, :mean) && getfield(a, :var) == getfield(b, :var)
+Base.hash(value::Volume, seed::UInt) =
+    hash((getfield(value, :mean), getfield(value, :var)), seed)
 Base.zero(::Type{Volume}) = Volume(0.0, 0.0)
 Base.zero(::Volume) = zero(Volume)
-Base.iszero(v::Volume) = iszero(v.mean) && iszero(v.var)
-Base.:*(c::Real, v::Volume) = Volume(c * v.mean, abs2(c) * v.var)
-Base.:*(v::Volume, c::Real) = c * v
-Base.:/(v::Volume, c::Real) = Volume(v.mean / c, v.var / abs2(c))
+Base.iszero(value::Volume) =
+    iszero(getfield(value, :mean)) && iszero(getfield(value, :var))

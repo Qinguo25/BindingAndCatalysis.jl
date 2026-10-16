@@ -80,7 +80,9 @@ function get_catalysis_regimes_graph!(args...; kwargs...)
     end
 end
 
-function _neighbor_graph_by_space(grh::RegimeGraph, space; both_side::Bool=false)
+function _neighbor_graph_by_space(
+    grh::RegimeGraph, space; both_side::Bool=false, asymptotic::Bool=false,
+)
     space_idx = _space(grh, Symbol(space))
     n = length(grh.neighbors)
     g = SimpleDiGraph(n)
@@ -91,7 +93,7 @@ function _neighbor_graph_by_space(grh::RegimeGraph, space; both_side::Bool=false
             add_edge!(g, i, e.to)
         end
     end
-    return g
+    return asymptotic ? _filter_recession_edges(grh, g) : g
 end
 
 function get_neighbor_graph_v(grh::RegimeGraph; kwargs...)

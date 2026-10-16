@@ -45,3 +45,85 @@
     @test summary_vertex(model, singular_idx) === nothing
     @test get_regime(model, singular_idx).volume === nothing
 end
+
+@testset "Legacy R Migration" begin
+    identity_model = minimal_model()
+    selected_sources = get_binding_regimes(identity_model)[[3, 1]]
+    selected_result = get_volumes(selected_sources; method=:integration)
+    @test selected_result.region_ids == sort(get_idx.(selected_sources))
+    @test selected_result.coordinates.reduced_symbols == qK_symbol(identity_model)
+    @test selected_result.R ≈ calc_R(selected_sources; method=:integration).R
+    foreign_source = first(get_binding_regimes(minimal_model()))
+    @test_throws ArgumentError get_volume(identity_model, foreign_source; method=:integration)
+    @test_throws ArgumentError get_volumes(identity_model, [foreign_source]; method=:integration)
+    halfline = get_polyhedron([1.0;;], [0.0])
+    result = calc_volume(halfline; method=:integration)
+    @test result isa RResult
+    @test result.R ≈ 0.5
+    @test result.per_region[1].R ≈ 0.5
+
+    # Legacy entry points follow the formal default when method is omitted.
+    default_estimate = calc_volume(halfline; samples=128, rng_seed=7)
+    @test default_estimate.config.method === :monte_carlo
+    @test default_estimate.config.samples == 128
+    @test default_estimate.status === :estimated
+    @test default_estimate.R == calc_R(halfline; samples=128, rng_seed=7).R
+
+    # The former :auto spelling keeps its integration meaning explicitly.
+    old_auto = calc_R(halfline; method=:auto)
+    @test old_auto.config.method === :integration
+    @test old_auto.R ≈ 0.5
+    legacy_auto = calc_volume(halfline; method=:auto)
+    @test legacy_auto.config.method === :integration
+    @test legacy_auto.R == old_auto.R
+    @test BindingAndCatalysis._legacy_R_method(:monte_carlo) === :monte_carlo
+    @test BindingAndCatalysis._legacy_R_method(:deterministic) === :deterministic
+    @test BindingAndCatalysis._legacy_R_method(:qmc) === :qmc
+
+    overlap = calc_volume([halfline, halfline]; method=:integration)
+    @test overlap.R ≈ 0.5
+    @test sum(value.R for value in values(overlap.per_region)) ≈ 1.0
+    @test_throws ArgumentError calc_volume([halfline, halfline]; method=:integration, contain_overlap=false)
+    @test_throws ArgumentError calc_volume(halfline; method=:integration, asymptotic=false)
+    @test_throws ArgumentError calc_volume([1.0;;], [1.0]; method=:integration)
+    @test_throws ArgumentError calc_volume(halfline; draws=1000)
+    @test_throws ArgumentError calc_volume(halfline; batch_size=1000)
+    @test_throws ArgumentError calc_volume(halfline; order=[1])
+    @test_throws ArgumentError calc_volume(halfline; method=:integration, rebase_mat=[1.0;;])
+    @test_throws ArgumentError BindingAndCatalysis.Volume(0.5, 0.01).var
+
+    finite = calc_volume([1.0;;], [1.0]; method=:integration, sampler=:uniform_box,
+        log_lower=-2, log_upper=2)
+    @test finite.R ≈ 0.75
+
+    model = minimal_model()
+    find_all_regimes!(model)
+    @test ParameterChart === ParameterCoordinates
+    @test parameter_chart(model).F == parameter_coordinates(model).F
+    analysis = analyze_regimes(model)
+    @test R_index(analysis; method=:integration, regimes=1).R ≈ calc_R(analysis; method=:integration, regimes=1).R
+
+    regime = get_regime(model, 1)
+    old_cache = BindingAndCatalysis.Volume(0.987, 0.012)
+    regime.volume = old_cache
+    @test get_volume(regime; method=:integration).R ≈ calc_R(regime; method=:integration).R
+    @test regime.volume === old_cache
+    @test get_volumes(model, [1]; method=:integration).region_ids == [1]
+
+    paths = SIMOPaths(model, 1)
+    @test summary(paths) === nothing
+    @test !any(paths.path_volume_is_calc)
+    path_result = get_volume(paths, 1; method=:integration)
+    @test path_result isa RResult
+    @test path_result.region_ids == [1]
+    @test !any(paths.path_volume_is_calc)
+
+    io = IOBuffer()
+    BindingAndCatalysis.print_path([1, 2]; id=1,
+        estimate=REstimate(0.5, 1e-6, :ok, :absolute_bound), io)
+    output = String(take!(io))
+    @test occursin("R: 0.5", output)
+    @test occursin("error:", output)
+    @test !occursin("Volume", output)
+    @test_throws ArgumentError BindingAndCatalysis.print_path([1, 2]; volume=old_cache)
+end

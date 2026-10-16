@@ -7,3 +7,9 @@ noback/
 lrslib-main
 .build/
 deps/build.log
+
+# Local validation artifacts and generated environments are not package source.
+/reports/
+/.CondaPkg/
+.ipynb_checkpoints/
+.DS_Store

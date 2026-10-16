@@ -1,5 +1,5 @@
 export find_all_regimes!,
-    get_binding_regimes_dict, get_bind_regimes_dict, get_nullities, get_volumes, have_perm
+    get_binding_regimes_dict, get_bind_regimes_dict, get_nullities, have_perm
 export get_regimes, get_perms, get_indices, get_regimes_neighbor_mat
 export is_singular, is_asymptotic, n_regimes
 export get_idx, get_perm, get_regime, get_neighbors, get_nullity
@@ -13,7 +13,7 @@ export get_C_C0_nullity_qK, get_C_C0_qK, get_C_qK, get_C0_qK
 export get_C_C0_nullity, get_C_C0, get_C, get_C0
 export check_feasibility_with_constraint, feasible_regimes_with_constraint
 export feasible_vertices_with_constraint, feasible_vertieces_with_constraint
-export get_polyhedron, get_volume, get_polyhedra
+export get_polyhedron, get_polyhedra
 export is_neighbor, get_interface, get_change_dir
 export get_function
 
@@ -274,73 +274,6 @@ function get_regimes_neighbor_mat(args...; kwargs...)
     return get_regimes_neighbor_mat_qK(args...; kwargs...)
 end
 
-"""
-    get_volumes(bnc::Bnc, regimes=nothing; recompute=false, kwargs...) -> Vector{Volume}
-
-Return volumes for selected regimes, computing missing volumes as needed.
-"""
-function get_volumes(
-    Bnc::Bnc,
-    regimes::Union{AbstractVector, Nothing}=nothing;
-    recompute::Bool=false,
-    rebase_K::Bool=false,
-    rebase_mat::Union{AbstractMatrix{<:Real}, Nothing}=nothing,
-    kwargs...,
-)
-    _reject_renamed_keywords(kwargs)
-    all_rgms = if isnothing(regimes)
-        get_binding_indices(Bnc)
-    else
-        [get_idx(Bnc, rgm) for rgm in regimes]
-    end
-
-    regimes_to_calc = if recompute
-        all_rgms
-    else
-        rgm_data = _bind_regimes_data(Bnc)
-        filter(i -> isnothing(rgm_data[i].volume), all_rgms)
-    end
-
-    if !isempty(regimes_to_calc)
-        rebase_mat = if !isnothing(rebase_mat)
-            @assert !rebase_K "Cannot specify both rebase_K and providing rebase_mat"
-            rebase_mat
-        elseif rebase_K
-            Q = rebase_mat_lgK(Bnc.N)
-            blockdiag(spdiagm(fill(Rational(1), Bnc.d)), Q)
-        else
-            nothing
-        end
-
-        # #ensure conditions for volume calculation are calced, may further replaced by other functions
-        # Threads.@threads for idx in vtxs_to_calc
-        #    get_binding_regime(Bnc,idx; inv_info=true)
-        # end
-
-        rlts = _calc_bind_regime_volumes(
-            Bnc, regimes_to_calc; rebase_mat=rebase_mat, kwargs...
-        )
-        for (i, idx) in enumerate(regimes_to_calc)
-            rgm = get_binding_regime(Bnc, idx; inv_info=false)
-            rgm.volume = rlts[i]
-        end
-    end
-    return [rgm.volume for rgm in _bind_regimes_data(Bnc)[all_rgms]]
-end
-
-#---------------------------------These properties are calculate when creating BindRegime object---------------------------------------
-
-"""
-    get_volume(args...; kwargs...) -> Volume
-
-Return the volume for a single regime.
-"""
-function get_volume(args...; kwargs...)
-    model = get_binding_network(args...)
-    idx = get_idx(args...)
-    return get_volumes(model, [idx]; kwargs...)[1]
-end
-
 #--------------------------------------------------------------------------------------------------------------------------------------
 #          relationships between two regimes, based on regime graphs.
 #----------------------------------------------------------------------------------------------------------------------------------------
@@ -462,24 +395,25 @@ end
 #Other higher lever functions
 #----------------------------------------------------------------
 """
-    summary_regime(args...; compute_volume=false) -> nothing
+    summary_regime(args...; compute_R=false) -> nothing
 
 Print a detailed summary for a single regime.
 """
-function summary_regime(args...; compute_volume::Bool=false, volume_kwargs...)
+function summary_regime(args...; compute_R::Bool=false, R_kwargs...)
+    compute_R, options = _legacy_compute_R(compute_R, R_kwargs)
     idx = get_idx(args...)
     perm = get_perm(args...)
     is_real = is_asymptotic(args...)
     nullity = get_nullity(args...)
     println("idx=$idx,perm=$perm, asymptotic=$is_real, nullity=$nullity")
-    if compute_volume
-        volume = get_volume(args...; volume_kwargs...)
-        println("volume=$(volume.mean) +- $(sqrt(volume.var))")
+    if compute_R
+        regime = length(args) == 1 ? only(args) : get_regime(args...)
+        println(_format_R_estimate(calc_R(regime; options...)))
     else
-        if !isempty(volume_kwargs)
-            @warn "summary_regime received volume keyword arguments but compute_volume=false; ignoring them."
+        if !isempty(options)
+            @warn "summary_regime received R keyword arguments but compute_R=false; ignoring them."
         end
-        println("volume=<not computed>; pass compute_volume=true to calculate")
+        println("R=<not computed>; pass compute_R=true to calculate")
     end
     println("Dominant Relation")
     display.(show_dominant_condition(args...; log_space=false))
@@ -549,7 +483,7 @@ function get_function(vtx::BindRegime)
     return f
 end
 
-is_stable(rgm::BindRegime) = true
+is_dstable(rgm::BindRegime) = true
 stability_code(rgm::BindRegime) = 1
 get_affine_x2K(model::Bnc) = (model.N, zeros(eltype(model.N), model.r)) # will the intersection fine ?
 

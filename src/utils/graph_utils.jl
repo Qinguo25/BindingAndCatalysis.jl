@@ -97,8 +97,8 @@ Enumerate all paths in a DAG from `sources` to `sinks`.
 function _enumerate_paths(
     g::AbstractGraph; sources::AbstractVector{Int}, sinks::AbstractVector{Int}
 )::Vector{Vector{Int}}
-    @info "sources: $sources"
-    @info "sinks: $sinks"
+    # Validate the whole graph, including components outside the requested paths.
+    topological_sort_by_dfs(g)
     n = nv(g)
 
     # 剪枝：只处理相关子图
@@ -111,52 +111,37 @@ function _enumerate_paths(
         is_sink[t] = true
     end
 
-    # 拓扑排序（DAG）
-    topo = topological_sort_by_dfs(g)   # Graphs.jl
-    # memo[v] = Vector{Vector{Int}} 或 nothing
-    memo = Vector{Union{Nothing, Vector{Vector{Int}}}}(undef, n)
-    fill!(memo, nothing)
-
-    @info "Start enumerating paths from sources to sinks. This may take a while if there are many paths."
-    # 逆拓扑：先算子节点，再算父节点
-
-    @info "Total vertices to process in topological order: $(length(topo))"
-    @showprogress for v in Iterators.reverse(topo)
-        active[v] || continue
-
-        if is_sink[v]
-            memo[v] = Vector{Vector{Int}}(undef, 1)
-            memo[v][1] = [v]
-            continue
-        end
-
-        # 收集所有 nb 的路径，并在前面加 v
-        acc = Vector{Vector{Int}}()
-        # 你也可以在这里做 sizehint!（需要先统计 path 数量，会多一次循环；看你取舍）
-        for nb in outneighbors(g, v)
-            active[nb] || continue
-            paths_nb = memo[nb]
-            paths_nb === nothing && continue
-            for p in paths_nb
-                L = length(p)
-                np = Vector{Int}(undef, L + 1)
-                np[1] = v
-                @inbounds copyto!(np, 2, p, 1, L)
-                push!(acc, np)
+    # Keep one traversal stack instead of copying every suffix at every vertex.
+    # Final output can still be exponential; temporary storage is O(n + edges).
+    out = Vector{Vector{Int}}()
+    path = Int[]
+    next_neighbor = Int[]
+    for s in sources
+        active[s] || continue
+        push!(path, s)
+        push!(next_neighbor, 1)
+        while !isempty(path)
+            v = last(path)
+            if is_sink[v]
+                push!(out, copy(path))
+                pop!(path)
+                pop!(next_neighbor)
+                continue
+            end
+            neighbors = outneighbors(g, v)
+            j = last(next_neighbor)
+            while j <= length(neighbors) && !active[neighbors[j]]
+                j += 1
+            end
+            if j > length(neighbors)
+                pop!(path)
+                pop!(next_neighbor)
+            else
+                next_neighbor[end] = j + 1
+                push!(path, neighbors[j])
+                push!(next_neighbor, 1)
             end
         end
-
-        memo[v] = isempty(acc) ? nothing : acc
-    end
-
-    # 汇总 sources 的结果
-    @info "Finished enumerating paths. Now collecting paths from sources. Total sources: $(length(sources))"
-    out = Vector{Vector{Int}}()
-    @showprogress for s in sources
-        active[s] || continue
-        ps = memo[s]
-        ps === nothing && continue
-        append!(out, ps)
     end
 
     sort!(out)

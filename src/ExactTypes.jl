@@ -4,6 +4,7 @@ import Base:
     +,
     -,
     *,
+    muladd,
     /,
     ==,
     isequal,
@@ -128,6 +129,20 @@ end
 *(c::Integer, x::ExactLogExpr) = (Int(c)//1) * x
 *(x::ExactLogExpr, c::Rational{<:Integer}) = c * x
 *(x::ExactLogExpr, c::Integer) = c * x
+
+# Preserve the scalar multiplier instead of promoting it to a log expression.
+# Products of two log expressions are not closed in this representation.
+muladd(
+    c::Union{Integer, Rational},
+    x::ExactLogExpr,
+    y::Union{Integer, Rational, ExactLogExpr},
+) = c * x + y
+muladd(
+    x::ExactLogExpr,
+    c::Union{Integer, Rational},
+    y::Union{Integer, Rational, ExactLogExpr},
+) = c * x + y
+
 /(x::ExactLogExpr, c::Integer) = x * (1//Int(c))
 /(x::ExactLogExpr, c::Rational{<:Integer}) = x * inv(Int(numerator(c))//Int(denominator(c)))
 

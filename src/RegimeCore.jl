@@ -587,7 +587,7 @@ function _get_filter(;
         end
     end
     judge_singular(x) = isnothing(singular) || is_singular(x) == singular
-    judge_stable(x) = isnothing(stable) || is_stable(x) === stable
+    judge_stable(x) = isnothing(stable) || is_dstable(x) === stable
     judge_feasible(x) = isnothing(feasible) || is_feasible(x) == feasible
     add_filter_func = isnothing(add_filter) ? (x -> true) : add_filter
     return x ->

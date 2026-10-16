@@ -197,6 +197,7 @@ end
 
 输出 `true` 表示已证实 D-stable，`false` 表示已证实不 D-stable，
 `missing` 表示当前判据无法判断。
+`false` 不表示每个正对角缩放都不稳定；某些缩放仍可能是 Hurwitz。
 
 默认是“性能优先”：
 
@@ -283,13 +284,17 @@ end
 
 For real square matrices A with size n = 1, 2, or 3:
 
-Return `true` if A is D-stable, `false` if A is D-unstable, and `missing`
-when the input lies inside a numerical tolerance band or no certificate is
-available.
+Return `true` when D-stability is certified, `false` when failure of D-stability
+is certified, and `missing` when the input lies inside a numerical tolerance
+band or the implemented criteria do not obtain a certificate. The negative
+branches can establish the stronger property that no positive diagonal scaling
+is Hurwitz; other non-D-stable cases may remain unclassified by this helper.
 
 Definition:
-D-stable:     D*A is Hurwitz for every positive diagonal D.
-D-unstable:   D*A is not Hurwitz for every positive diagonal D.
+D-stable:      D*A is Hurwitz for every positive diagonal D.
+Not D-stable:  there exists a positive diagonal D for which D*A is not Hurwitz.
+The second statement does not imply that every positive diagonal scaling is
+non-Hurwitz.
 """
 function d_class(A::AbstractMatrix; tol::Real=1e-10)
     n, m = size(A)

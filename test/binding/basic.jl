@@ -94,63 +94,21 @@ end
     @test size(Lcat) == (0, no_cat.n)
 end
 
-@testset "Uniform Box Per-Dimension Sampling" begin
-    sampling = BindingAndCatalysis._prepare_sampling_config(
-        :uniform_box, 2; log_lower=[-1, -2], log_upper=[1, 4]
-    )
-
-    @test sampling.log_lower == [-1.0, -2.0]
-    @test sampling.box_width == [2.0, 6.0]
-    @test sampling.sample_weight == 1.0
-
-    rng = MersenneTwister(123)
-    x = zeros(2)
-    for _ in 1:100
-        BindingAndCatalysis._draw_sample!(x, rng, sampling)
-        @test -1.0 <= x[1] <= 1.0
-        @test -2.0 <= x[2] <= 4.0
-    end
-
-    @test_throws AssertionError BindingAndCatalysis._prepare_sampling_config(
-        :uniform_box, 2; log_lower=[-1], log_upper=[1, 4]
-    )
-
-    C = [
-        1.0 0.0
-        -1.0 0.0
-        0.0 1.0
-        0.0 -1.0
-    ]
+@testset "Finite Box R In Parameter Coordinates" begin
+    C = [1.0 0.0; -1.0 0.0; 0.0 1.0; 0.0 -1.0]
     C0 = [0.0, 1.0, 0.0, 1.0]
-    log_lower = [-2.0, -2.0]
-    log_upper = [2.0, 2.0]
-
-    direct_fraction = calc_volume(
-        C,
-        C0;
-        sampler=:uniform_box,
-        log_lower=log_lower,
-        log_upper=log_upper,
-        batch_size=5_000,
-        reltol=0.2,
-        abstol=1.0e-3,
-        time_limit=3.0,
-    )
-    @test isapprox(direct_fraction.mean, 1 / 16; atol=0.01)
-
     poly = get_polyhedron(C, C0, 0; canonicalize=false)
-    poly_fraction = calc_volume(
-        poly;
-        asymptotic=false,
-        sampler=:uniform_box,
-        log_lower=log_lower,
-        log_upper=log_upper,
-        batch_size=5_000,
-        reltol=0.2,
-        abstol=1.0e-3,
-        time_limit=3.0,
-    )
-    @test isapprox(poly_fraction.mean, 1 / 16; atol=0.01)
+    box = ([-2.0, -2.0], [2.0, 2.0])
+    result = calc_R(poly; method=:integration, box)
+    @test result isa RResult
+    @test isapprox(result.R, 1 / 16; atol=1e-10)
+    @test result.R == result.per_region[1].R
+
+    # Axis-specific bounds change the denominator from 16 to 12.
+    unequal_box = calc_R(poly; method=:integration, box=([-1.0, -2.0], [1.0, 4.0]))
+    @test isapprox(unequal_box.R, 1 / 12; atol=1e-10)
+    @test_throws DimensionMismatch calc_R(poly; method=:integration, box=([-1], [1, 4]))
+    @test_throws ArgumentError calc_R(poly; method=:integration, box=([1, -2], [1, 4]))
 end
 
 @testset "Minimal Notebook Workflow" begin
@@ -271,8 +229,9 @@ end
     Hs, H0s = get_H_H0(model, singular_bind_idx)
     @test size(Hs, 1) == model.n
     @test length(H0s) == model.n
-    @test get_volume(model, singular_bind_idx; recompute=true) ==
-        zero(BindingAndCatalysis.Volume)
+    singular_R = calc_R(model; method=:integration, coordinates=:qK, regimes=[singular_bind_idx])
+    @test singular_R.R == 0.0
+    @test get_regime(model, singular_bind_idx).volume === nothing
 
     subset = [1, singular_bind_idx, 2]
     filtered_subset, subset_mask = BindingAndCatalysis.filter_regimes_with_mask(
@@ -282,7 +241,7 @@ end
     @test subset_mask == BitVector([true, false, true])
 end
 
-@testset "Small CDN3 Polyhedra And Volume Route" begin
+@testset "Small CDN3 Polyhedra And Parameter Mapping" begin
     model = cdn3_small_model()
     find_all_regimes!(model)
     idxs = get_binding_indices(model)
@@ -301,59 +260,19 @@ end
     regular_idx = first(
         filter(i -> get_nullity(model, i) == 0 && is_asymptotic(model, i), idxs)
     )
-    @test BindingAndCatalysis._bind_volume_route(model, [regular_idx]) == :classifier
-    @test BindingAndCatalysis._bind_volume_route(
-        model, [regular_idx]; contain_overlap=true
-    ) == :polyhedra
-
-    classifier_vol = get_volume(
-        model,
-        regular_idx;
-        recompute=true,
-        batch_size=1_500,
-        reltol=0.2,
-        abstol=1e-3,
-        time_limit=1.0,
-    )
     rgm = get_regime(model, regular_idx; inv_info=true)
-    poly_vol = calc_volume(
-        [rgm];
-        contain_overlap=true,
-        batch_size=1_500,
-        reltol=0.2,
-        abstol=1e-3,
-        time_limit=1.0,
-    )[1]
-
-    @test classifier_vol.mean >= 0
-    @test poly_vol.mean >= 0
-    @test isapprox(classifier_vol.mean, poly_vol.mean; rtol=0.35, atol=0.02)
-
+    source_poly = get_polyhedron(rgm)
     qK_dim = model.d + model.r
-    rebase_mat = Matrix(1.0I, qK_dim, qK_dim)
-    rebase_mat[model.d + 1, model.d + 2] = 0.25
-    rebase_mat[model.d + 2, model.d + 3] = -0.5
-    classifier_rebased_vol = calc_volume(
-        [rgm];
-        rebase_mat=rebase_mat,
-        batch_size=1_500,
-        reltol=0.2,
-        abstol=1e-3,
-        time_limit=1.0,
-    )[1]
-    poly_rebased_vol = calc_volume(
-        [rgm];
-        contain_overlap=true,
-        rebase_mat=rebase_mat,
-        batch_size=1_500,
-        reltol=0.2,
-        abstol=1e-3,
-        time_limit=1.0,
-    )[1]
+    F = Matrix(1.0I, qK_dim, qK_dim)
+    F[model.d + 1, model.d + 2] = 0.25
+    F[model.d + 2, model.d + 3] = -0.5
+    coordinates = parameter_coordinates(model; coordinates=:qK, F)
+    constraints = parameter_constraints(coordinates)
+    restricted = restrict_regime(rgm, constraints)
+    C, C0, nullity = get_C_C0_nullity(source_poly)
+    expected = get_polyhedron(C * F, C0, nullity)
+    @test BindingAndCatalysis.same_polyhedron(get_polyhedron(restricted), expected)
 
-    @test classifier_rebased_vol.mean >= 0
-    @test poly_rebased_vol.mean >= 0
-    @test isapprox(classifier_rebased_vol.mean, poly_rebased_vol.mean; rtol=0.35, atol=0.02)
 end
 @testset "Exact Affine Data" begin
     model = minimal_model()

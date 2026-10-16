@@ -1,4 +1,204 @@
 #------------------------------------------------------------------------------
+# Legacy entry points. R-measure wrappers delegate to calc_R.
+export ParameterChart, parameter_chart, calc_volume, get_volume, get_volumes, R_index
+export is_stable
+
+"""
+    is_stable(args...; kwargs...)
+
+Deprecated alias for `is_dstable`. The result is a D-stability certificate;
+`false` does not establish instability throughout a regime.
+"""
+function is_stable(args...; kwargs...)
+    Base.depwarn(
+        "`is_stable` is deprecated; use `is_dstable` for the D-stability certificate. A false result does not imply instability throughout the regime.",
+        :is_stable,
+    )
+    return is_dstable(args...; kwargs...)
+end
+
+const ParameterChart = ParameterCoordinates
+function parameter_chart(args...; kwargs...)
+    Base.depwarn("Use parameter_coordinates instead of parameter_chart.", :parameter_chart)
+    return parameter_coordinates(args...; kwargs...)
+end
+function parameter_chart(object::CatalysisRegime;
+    chart=:auto, coordinates=:auto, kwargs...)
+    Base.depwarn("Use parameter_coordinates; specify coordinates=:xk to retain the old standalone catalysis coordinates.", :parameter_chart)
+    resolved = chart === :auto && coordinates === :auto ? :xk : chart
+    return parameter_coordinates(object; chart=resolved, coordinates, kwargs...)
+end
+
+function _legacy_R_notice(name::Symbol)
+    Base.depwarn(
+        "`$name` is deprecated; use calc_R. The return value is now one RResult with .R, .error, and .per_region, not a Volume or vector of Volumes. Regions are measured independently and their union is counted once; omitted contain_overlap never requests first-hit allocation.",
+        name,
+    )
+    return nothing
+end
+
+function _legacy_R_method(method)
+    if method === :auto
+        Base.depwarn(
+            "`method=:auto` is deprecated; use method=:integration for automatic integration backend selection. Omit method to use the default Monte Carlo estimate.",
+            :calc_R,
+        )
+        return :integration
+    end
+    return method
+end
+
+function _legacy_R_options(kwargs; default_asymptotic=true)
+    _reject_renamed_keywords(kwargs)
+    options = Dict{Symbol, Any}(pairs(kwargs))
+    haskey(options, :method) && (options[:method] = _legacy_R_method(options[:method]))
+    overlap = pop!(options, :contain_overlap, nothing)
+    overlap === false && throw(ArgumentError(
+        "contain_overlap=false requested order-dependent first-hit allocation. calc_R measures each region and their union; remove this option and use result.per_region or result.R explicitly.",
+    ))
+    for keyword in (:draws, :batch_size, :confidence_level, :μ, :σ, :regime_judge_tol)
+        haskey(options, keyword) && throw(ArgumentError(
+            "Legacy sampling keyword `$keyword` has no direct calc_R equivalent. Use samples and rng_seed for Monte Carlo, or method=:integration with abstol, reltol, maxevals, and time_limit. Inspect .error_kind; .error is not a variance.",
+        ))
+    end
+    rebase_K = pop!(options, :rebase_K, false)
+    rebase_mat = pop!(options, :rebase_mat, nothing)
+    (rebase_K === false && isnothing(rebase_mat)) || throw(ArgumentError(
+        "Declare the parameter mapping with parameter_coordinates(...; F=...) and analyze_regimes before calc_R; rebase_K/rebase_mat no longer hide the coordinate metric inside a numerical call.",
+    ))
+    pop!(options, :recompute, nothing) # No unconfigured source-volume cache is used.
+    pop!(options, :show_progress, nothing)
+    mode = pop!(options, :mode, nothing)
+    if !isnothing(mode)
+        haskey(options, :asymptotic) && throw(ArgumentError(
+            "Use asymptotic with calc_R instead of specifying both mode and asymptotic.",
+        ))
+        mode in (:asymptotic_R, :finite_region) || throw(ArgumentError(
+            "Use asymptotic=true for recession cones or a box for finite-region R.",
+        ))
+        options[:asymptotic] = mode === :asymptotic_R
+    end
+    asymptotic = get!(options, :asymptotic, default_asymptotic)
+    sampler = pop!(options, :sampler, :gaussian)
+    if sampler === :uniform_box
+        haskey(options, :box) &&
+            (haskey(options, :log_lower) || haskey(options, :log_upper)) &&
+            throw(ArgumentError("Use box=(lower, upper), not both box and legacy log bounds."))
+        lower = pop!(options, :log_lower, -6.0)
+        upper = pop!(options, :log_upper, 6.0)
+        get!(options, :box, (lower, upper))
+    elseif sampler === :gaussian
+        pop!(options, :log_lower, nothing)
+        pop!(options, :log_upper, nothing)
+        asymptotic === false && isnothing(get(options, :box, nothing)) && throw(ArgumentError(
+            "Finite Gaussian probability is a different measure from finite-region R. Supply an explicit box=(lower, upper) to calc_R, or request asymptotic=true for angular R.",
+        ))
+    else
+        throw(ArgumentError(
+            "Legacy sampler=$sampler is not a calc_R method. Use method=:monte_carlo (the default) or method=:integration with the intended constraints and coordinates.",
+        ))
+    end
+    haskey(options, :order) && throw(ArgumentError(
+        "Put ordering inequalities in parameter_constraints; calc_R measures the resulting domain in the declared coordinates.",
+    ))
+    return (; options...)
+end
+
+_legacy_volume_object(object) = object
+_legacy_volume_object(model::Bnc) = analyze_regimes(model; coordinates=:qK)
+_legacy_volume_object(regime::Union{BindRegime, BncRegime}) = analyze_regimes(regime)
+
+function calc_volume(object; kwargs...)
+    _legacy_R_notice(:calc_volume)
+    options = _legacy_R_options(kwargs)
+    return calc_R(_legacy_volume_object(object); options...)
+end
+function calc_volume(C::AbstractMatrix{<:Real}, C0::AbstractVector{<:Real}; kwargs...)
+    _legacy_R_notice(:calc_volume)
+    options = _legacy_R_options(kwargs; default_asymptotic=all(iszero, C0))
+    return calc_R(get_polyhedron(C, C0); options...)
+end
+function calc_volume(Cs::AbstractVector{<:AbstractMatrix{<:Real}},
+    C0s::AbstractVector{<:AbstractVector{<:Real}}; kwargs...)
+    _legacy_R_notice(:calc_volume)
+    options = _legacy_R_options(kwargs;
+        default_asymptotic=all(C0 -> all(iszero, C0), C0s))
+    length(Cs) == length(C0s) || throw(DimensionMismatch("Cs and C0s must have equal length."))
+    return calc_R(get_polyhedron.(Cs, C0s); options...)
+end
+
+function get_volumes(model::Bnc, regimes::Union{AbstractVector, Nothing}=nothing; kwargs...)
+    _legacy_R_notice(:get_volumes)
+    options = _legacy_R_options(kwargs)
+    selected = isnothing(regimes) ? :all :
+        [regime isa AbstractRegime ? regime : get_idx(model, regime) for regime in regimes]
+    return calc_R(analyze_regimes(model; coordinates=:qK); regimes=selected, options...)
+end
+function get_volumes(paths::SIMOPaths, path_ids::Union{AbstractVector, Nothing}=nothing;
+    kwargs...)
+    _legacy_R_notice(:get_volumes)
+    options = _legacy_R_options(kwargs)
+    return calc_R(paths; regimes=get_indices(paths, path_ids), options...)
+end
+function get_volumes(regimes::AbstractVector{<:AbstractRegime}; kwargs...)
+    _legacy_R_notice(:get_volumes)
+    options = _legacy_R_options(kwargs)
+    return calc_R(_legacy_volume_object(regimes); options...)
+end
+function get_volume(model::Bnc, regime; kwargs...)
+    _legacy_R_notice(:get_volume)
+    options = _legacy_R_options(kwargs)
+    return calc_R(analyze_regimes(model; coordinates=:qK);
+        regimes=regime isa AbstractRegime ? regime : get_idx(model, regime), options...)
+end
+function get_volume(paths::SIMOPaths, path; kwargs...)
+    _legacy_R_notice(:get_volume)
+    options = _legacy_R_options(kwargs)
+    return calc_R(paths; regimes=get_idx(paths, path), options...)
+end
+function get_volume(regime::Union{BindRegime, BncRegime}; kwargs...)
+    _legacy_R_notice(:get_volume)
+    options = _legacy_R_options(kwargs)
+    return calc_R(analyze_regimes(regime); options...)
+end
+function R_index(object; kwargs...)
+    _legacy_R_notice(:R_index)
+    options = _legacy_R_options(kwargs)
+    return calc_R(object; options...)
+end
+
+function _legacy_compute_R(compute_R::Bool, kwargs)
+    options = Dict{Symbol, Any}(pairs(kwargs))
+    legacy = false
+    for old in (:compute_volume, :show_volume)
+        if haskey(options, old)
+            legacy = true
+            value = pop!(options, old)
+            value isa Bool || throw(ArgumentError("$old must be a Bool."))
+            Base.depwarn("`$old` is deprecated; use compute_R. Summaries do not compute R by default.", old)
+            compute_R && !value && throw(ArgumentError("Conflicting compute_R and $old values."))
+            compute_R = value
+        end
+    end
+    return compute_R, legacy && compute_R ? _legacy_R_options(options) : (; options...)
+end
+
+function _legacy_path_estimates(estimates, kwargs; plural::Bool)
+    options = Dict{Symbol, Any}(pairs(kwargs))
+    old, new = plural ? (:volumes, :estimates) : (:volume, :estimate)
+    if haskey(options, old)
+        isnothing(estimates) || throw(ArgumentError("Specify $new, not both $old and $new."))
+        estimates = pop!(options, old)
+        Base.depwarn("`$old` is deprecated; pass calc_R results with `$new`.", old)
+    end
+    values = plural && !isnothing(estimates) ? estimates : (estimates,)
+    any(value -> value isa Volume, values) && throw(ArgumentError(
+        "Historical Volume values cannot be displayed as current R estimates. Recompute with calc_R and pass its .per_region estimates or union result.",
+    ))
+    return estimates, (; options...)
+end
+
+#------------------------------------------------------------------------------
 # Legacy aliases. These remain callable for compatibility, but warn users toward
 # the regime/catalysis/SIMO terminology used by the maintained API.
 #

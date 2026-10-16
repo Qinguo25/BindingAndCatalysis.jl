@@ -68,6 +68,85 @@ function show_dominant_condition(args...; kwargs...)
     _render_expression_from(get_P_P0(args...), q_sym(bn), x_sym(bn); kwargs...)
 end
 
+@inline _dominance_text(expr) = replace(sprint(show, MIME"text/plain"(), expr), '\n' => ' ')
+
+function _dominance_entries(P, P0, targets, sources, perm, coefficients)
+    expressions = handle_log_weighted_sum(P, sources)
+    for i in eachindex(expressions)
+        weight = _exp10_factor(P0[i])
+        # Keep integer stoichiometry readable while retaining exact arithmetic.
+        weight = weight isa Rational && denominator(weight) == 1 ? numerator(weight) : weight
+        expressions[i] *= weight
+    end
+    return [
+        (;
+            target=targets[i],
+            source=sources[perm[i]],
+            source_index=perm[i],
+            coefficient=coefficients[i],
+            expression=expressions[i],
+            text=_dominance_text(targets[i]) * " ≃ " * _dominance_text(expressions[i]),
+        ) for i in eachindex(targets)
+    ]
+end
+
+"""
+    dominance_labels(rgm::Union{BindRegime, CatalysisRegime, BncRegime})
+
+Return structured dominant-term labels in three groups: `q`, `f_plus`, and
+`f_minus`. Binding labels describe `qᵢ ≃ Lᵢⱼ xⱼ`; catalysis labels describe
+`fᵢ⁺ ≃ Sᵢⱼ⁺ vⱼ` and `fᵢ⁻ ≃ Sᵢⱼ⁻ vⱼ`. Coefficients are retained exactly.
+
+Each entry contains `target`, `source`, `source_index`, `coefficient`, the
+symbolic dominant `expression`, and approximate display `text`. The result also
+contains `binding_index`, `catalysis_index`, and copies of `binding_perm` and
+`catalysis_perm`. An absent component has `nothing` for its identity and an
+empty label group. Labels describe the selected regime, independently of the
+coordinate used for its conditions; they do not assert balance or select a
+unique regime at a dominance tie.
+"""
+function dominance_labels(rgm::BindRegime)
+    model = get_binding_network(rgm)
+    perm = get_binding_perm(rgm)
+    P, P0 = get_P_P0_x(rgm)
+    q = _dominance_entries(
+        P, P0, q_sym(model), x_sym(model), perm,
+        [model.L[i, perm[i]] for i in eachindex(perm)],
+    )
+    return (;
+        binding_index=get_idx(rgm), catalysis_index=nothing,
+        binding_perm=perm, catalysis_perm=nothing,
+        q, f_plus=NamedTuple[], f_minus=NamedTuple[],
+    )
+end
+
+function dominance_labels(rgm::CatalysisRegime)
+    model = get_catalysis_network(rgm)
+    perm = get_catalysis_perm(rgm)
+    P, P0 = get_affine_v2f(rgm)
+    targets = [Symbolics.variables(Symbol("f⁺"), 1:model.r_v);
+               Symbolics.variables(Symbol("f⁻"), 1:model.r_v)]
+    entries = _dominance_entries(
+        P, P0, targets, v_sym(model), perm,
+        [model.S_pos_neg[i, perm[i]] for i in eachindex(perm)],
+    )
+    return (;
+        binding_index=nothing, catalysis_index=get_idx(rgm),
+        binding_perm=nothing, catalysis_perm=perm,
+        q=NamedTuple[], f_plus=entries[1:model.r_v], f_minus=entries[(model.r_v + 1):end],
+    )
+end
+
+function dominance_labels(rgm::BncRegime)
+    binding = dominance_labels(get_binding_regime(rgm))
+    catalysis = dominance_labels(get_catalysis_regime(rgm))
+    return (;
+        binding_index=binding.binding_index, catalysis_index=catalysis.catalysis_index,
+        binding_perm=binding.binding_perm, catalysis_perm=catalysis.catalysis_perm,
+        q=binding.q, f_plus=catalysis.f_plus, f_minus=catalysis.f_minus,
+    )
+end
+
 show_conservation(Bnc::Bnc) = Bnc.q_sym .~ Bnc.L * Bnc.x_sym
 function show_equilibrium(Bnc::Bnc; kwargs...)
     return show_expression_mapping(

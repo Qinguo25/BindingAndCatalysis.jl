@@ -5,6 +5,7 @@ mutable struct SIMOPaths{T}
     change_qK_idx::Int
     condition_method::Symbol
     condition_backend::Axis1DPairMemoBackend{T}
+    asymptotic::Bool
 
     sources::Vector{Int}
     sinks::Vector{Int}
@@ -28,6 +29,7 @@ mutable struct SIMOPaths{T}
         sources,
         sinks,
         rgm_paths,
+        asymptotic::Bool=false,
     ) where {T}
         path_polys = Vector{Polyhedron}(undef, length(rgm_paths))
         path_volume = Vector{Volume}(undef, length(rgm_paths))
@@ -41,6 +43,7 @@ mutable struct SIMOPaths{T}
             Int(change_qK_idx),
             condition_method,
             condition_backend,
+            asymptotic,
             sources,
             sinks,
             nothing,
@@ -98,6 +101,7 @@ function SIMOPaths(
     model::Bnc{T},
     change_qK;
     rgm_paths=nothing,
+    asymptotic::Bool=false,
     condition_method::Symbol=:pair_memo_dag,
     condition_solver=_UNSET_KEYWORD,
 ) where {T}
@@ -124,16 +128,25 @@ function SIMOPaths(
         ),
     )
     change_qK_idx = locate_sym_qK(model, change_qK)
+    interface_cache = Dict{Axis1DPairKey, Polyhedron}()
+    full_qK_grh = get_SIMO_graph(model, change_qK)
+    qK_grh = asymptotic ? _asymptotic_simo_graph(
+        model, full_qK_grh, change_qK_idx, interface_cache
+    ) : full_qK_grh
 
     if rgm_paths === nothing
-        qK_grh = get_SIMO_graph(model, change_qK)
-        sources, sinks = get_sources_sinks(model, qK_grh)
+        # Removing an edge must not create artificial scan endpoints.
+        sources, sinks = get_sources_sinks(model, full_qK_grh)
         rgm_paths = _enumerate_paths(qK_grh; sources, sinks)
         rgm_paths = _normalize_simo_paths(rgm_paths, n_regimes(model))
     else
-        full_qK_grh = get_SIMO_graph(model, change_qK)
         rgm_paths = _normalize_simo_paths(rgm_paths, n_regimes(model))
         _validate_simo_path_edges!(rgm_paths, full_qK_grh)
+        if asymptotic
+            filter!(path -> all(
+                has_edge(qK_grh, from, to) for (from, to) in zip(path, @view(path[2:end]))
+            ), rgm_paths)
+        end
         qK_grh = graph_from_paths(rgm_paths, n_regimes(model))
         sources, sinks = get_sources_sinks(qK_grh)
     end
@@ -159,8 +172,9 @@ function SIMOPaths(
     condition_backend = Axis1DPairMemoBackend(
         _build_axis1d_problem(model, change_qK_idx, qK_grh, sources, sinks)
     )
+    merge!(condition_backend.interface_prisms, interface_cache)
 
-    return SIMOPaths(
+    paths = SIMOPaths(
         model,
         fiber_problem,
         qK_grh,
@@ -170,7 +184,10 @@ function SIMOPaths(
         sources,
         sinks,
         rgm_paths,
+        asymptotic,
     )
+    asymptotic && _filter_asymptotic_paths!(paths)
+    return paths
 end
 
 get_fiber_problem(grh::SIMOPaths) = grh.fiber_problem
@@ -264,13 +281,25 @@ end
     return recompute ? idxs : filter(i -> !is_calc[i], idxs)
 end
 
-get_neighbor_graph_qK(grh::SIMOPaths; kwargs...) = grh.qK_grh
-get_SIMO_graph(grh::SIMOPaths) = grh.qK_grh
-function get_SIMO_graph(model::Bnc, change_qK)
-    return get_SIMO_graph(get_regimes_graph!(model), change_qK)
+function get_neighbor_graph_qK(grh::SIMOPaths; asymptotic::Bool=grh.asymptotic)
+    return asymptotic && !grh.asymptotic ? _asymptotic_simo_graph(
+        grh.bn, grh.qK_grh, grh.change_qK_idx, grh.condition_backend.interface_prisms
+    ) : grh.qK_grh
+end
+get_SIMO_graph(grh::SIMOPaths; kwargs...) = get_neighbor_graph_qK(grh; kwargs...)
+function get_SIMO_graph(model::Bnc, change_qK; kwargs...)
+    return get_SIMO_graph(get_regimes_graph!(model), change_qK; kwargs...)
 end
 
-function get_SIMO_graph(grh::RegimeGraph, change_qK)::SimpleDiGraph
+"""
+    get_SIMO_graph(model, input; asymptotic=false)
+
+Orient the binding neighbor graph along one qK input. With `asymptotic=true`,
+discard edges whose projected interface condition has a recession cone smaller
+than the held-parameter space. This is a necessary condition for a generic
+asymptotic path; `SIMOPaths(...; asymptotic=true)` also checks the whole path.
+"""
+function get_SIMO_graph(grh::RegimeGraph, change_qK; asymptotic::Bool=false)::SimpleDiGraph
     bn = get_binding_network(grh)
     change_qK_idx = locate_sym_qK(bn, change_qK)
 
@@ -291,7 +320,26 @@ function get_SIMO_graph(grh::RegimeGraph, change_qK)::SimpleDiGraph
         end
     end
 
-    return g
+    return asymptotic ? _asymptotic_simo_graph(bn, g, change_qK_idx) : g
+end
+
+function _asymptotic_simo_graph(
+    model::Bnc, graph::SimpleDiGraph, input_idx::Int,
+    interface_cache::Dict{Axis1DPairKey, Polyhedron}=Dict{Axis1DPairKey, Polyhedron}(),
+)
+    filtered = copy(graph)
+    for edge in edges(graph)
+        from, to = src(edge), dst(edge)
+        key = _undirected_pair_key(from, to)
+        condition = get!(interface_cache, key) do
+            _axis1d_interface_condition(model, from, to, input_idx)
+        end
+        geometry = recession_geometry(condition)
+        if !geometry.feasible || geometry.recession_dim < model.n - 1
+            rem_edge!(filtered, from, to)
+        end
+    end
+    return filtered
 end
 
 function get_path(grh::SIMOPaths, pth_idx::Integer; return_idx::Bool=false)

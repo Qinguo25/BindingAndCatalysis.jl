@@ -5,10 +5,9 @@ It is the canonical maintainer-facing architecture reference for the package.
 Every architecture-changing commit must update this file in the same commit;
 future designs belong in `docs/` until their code is actually present.
 
-The detailed source-audit snapshot in
-[`docs/code_structure_and_call_graph.md`](docs/code_structure_and_call_graph.md)
-maps data ownership, call chains, cache boundaries, and test coverage. This
-file remains the canonical description of the current architecture.
+The [data-structure inventory](docs/data_structures.md) records type dimensions,
+ownership, and optimization opportunities. The [user guide](docs/user_guide.md)
+describes the supported public workflows.
 
 ## Overview
 
@@ -46,11 +45,12 @@ Bnc model
   │   ├─ A/B/C/D regime linearization
   │   └─ invariance / responsiveness metrics
   ├─ Constrained regime analysis layer
-  │   ├─ ParameterConstraints
-  │   ├─ restricted regime diagnostics
-  │   └─ constrained multistability/R-index sampling
+  │   ├─ ParameterCoordinates and ParameterConstraints
+  │   ├─ RestrictedRegime and RegimeAnalysis
+  │   ├─ calc_R → RResult / REstimate
+  │   └─ constrained multistability diagnostics
   └─ Higher-level tools
-      ├─ volume estimation
+      ├─ parameter-support measures
       ├─ symbolic rendering
       ├─ fiber/chamber geometry and SIMO path workflows
       └─ visualization extension
@@ -110,16 +110,17 @@ Key fields:
   directional/fallback data for singular regimes.
 - `C_qK, C0_qK`: qK-space conditions.
 - `nullity`: regular, singular, or higher-codimension status.
-- `volume`: optional cached `Volume`.
+- `volume`: legacy optional `Volume` storage; current measures use
+  `calc_R` and analysis-owned caches.
 
 ### `CatalysisData` and `CatalysisRegime`
 
 `CatalysisData` is attached to `Bnc` by `update_catalysis!`. It describes the
 slow reaction layer:
 
-```math
+$$
 \log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
-```
+$$
 
 `CatalysisRegime` represents a flux-dominance and fixed-point-balance regime.
 
@@ -162,9 +163,10 @@ Key fields:
 - `C_qKk_cat, C0_qKk_cat`: qKk-space catalysis dominance consistency
   conditions; this block intentionally omits flux-balance equalities;
 - `C_wKk, C0_wKk`: wKk-space fixed-point conditions;
-- `H_bd`: matrix used by the stability classifier;
-- `is_stable`: cached stability state: `nothing` means not computed, `true` or
-  `false` is a classified result, and `missing` means undetermined.
+- `H_bd`: matrix used by the D-stability classifier;
+- `is_dstable`: cached D-stability state: `nothing` means not computed, `true`
+  or `false` is a classified result, and `missing` means undetermined. The
+  former `is_stable` property is a deprecated forwarding alias.
 
 `BncRegime` has no stored `idx` or `perm` field. Its permutation is a computed
 property, and its cache-local global index is the Cartesian position
@@ -185,24 +187,24 @@ parameter point.
 
 The binding model is
 
-```math
+$$
 q = Lx,\qquad N\log x = \log K.
-```
+$$
 
 Each binding regime fixes the dominant species in each conservation-total row.
 This gives a piecewise affine chart:
 
-```math
+$$
 \log q = P\log x + P_0
-```
+$$
 
 and
 
-```math
+$$
 \log(q,K)=
 \begin{bmatrix}P\\N\end{bmatrix}\log x+
 \begin{bmatrix}P_0\\0\end{bmatrix}.
-```
+$$
 
 Regular regimes have a direct affine expression `H, H0` for
 `log(q,K) -> log x`. Singular regimes keep conditions and available directional
@@ -216,9 +218,9 @@ The orientation of the binding affine maps is the exact sign of
 
 The catalysis layer is
 
-```math
+$$
 \log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
-```
+$$
 
 `update_catalysis!` partitions q variables into:
 
@@ -227,9 +229,9 @@ The catalysis layer is
 
 The reduced dynamics are
 
-```math
+$$
 \dot q_{cat}=Sv,\qquad \dot w=0.
-```
+$$
 
 ### Binding-Catalysis Fixed-Point Layer
 
@@ -238,17 +240,28 @@ and a catalysis chart. Regular Bnc regimes produce `log(w,K,k) -> log x`, and
 then an expression for `q_cat`. Singular and high-nullity Bnc regimes retain
 consistency conditions and any computable local data.
 
-Stability is determined from `H_bd` with `judge_dstable`:
+D-stability is classified from `H_bd` with `judge_dstable`:
 
-```math
+$$
 H^{bd}=P\Pi H_{q_{cat}}.
-```
+$$
 
-`judge_dstable(...)` and `is_stable(rgm)` return `true`, `false`, or `missing`.
-`missing` means the algorithm could not determine stability. Internally,
-`nothing` is reserved for an uncomputed cache entry. The legacy numeric view is
-available only through `stability_code(rgm)`, which maps these states to
-`1`, `-1`, and `0`, respectively.
+`judge_dstable(...)` and `is_dstable(rgm)` return `true`, `false`, or `missing`.
+For a `BncRegime`, `true` certifies D-stability of `H_bd`; `false` means that
+`H_bd` is not D-stable. A negative result does not establish instability of the
+entire regime or of every parameter point in it. `missing` means that no
+certificate was obtained. Internally, `nothing` is reserved for an uncomputed
+cache entry. For a pure `BindRegime`, `is_dstable` returns `true` as a
+binding-only compatibility convention; this does not classify any catalysis
+subsequently attached to that binding regime.
+
+The former `is_stable(rgm)` query is a deprecated forwarding alias for
+`is_dstable(rgm)`. `judge_stability!`, `stability_code`, and the `stable=` regime
+filter retain their names and refer to this D-stability classification.
+`stability_code(rgm)` maps `true`, `false`, and `missing` to `1`, `-1`, and `0`,
+respectively. `BncControl.stable` separately reports Hurwitz stability of its
+specific linear state matrix, and finite steady-state root stability labels
+retain their pointwise meaning.
 
 ### Linear BNC Control Layer
 
@@ -259,10 +272,10 @@ available only through `stability_code(rgm)`, which maps these states to
 
 The local model is:
 
-```math
+$$
 \delta\dot q_{cat}=A\delta q_{cat}+B\delta u,\qquad
 \delta y=C\delta q_{cat}+D\delta u.
-```
+$$
 
 The matrix names follow standard state-space control terminology:
 
@@ -329,20 +342,21 @@ constrained multistability summaries. This layer does not mutate `Bnc` or
 replace the model's regime caches. A constraint family is passed explicitly to
 restriction, overlap, and sampling functions.
 
-The constrained analysis layer has three central objects:
+The constrained analysis layer separates four objects:
 
 ```julia
-ParameterChart
+ParameterCoordinates
 ParameterConstraints
 RestrictedRegime
+RegimeAnalysis
 ```
 
-`ParameterChart` stores the affine relation from reduced analysis coordinates
+`ParameterCoordinates` stores the affine relation from reduced analysis coordinates
 to original chart coordinates:
 
-```math
+$$
 z = F y + F_0.
-```
+$$
 
 This is the package-level representation of biological parameter
 identification such as "these degradation rates are the same reduced
@@ -351,8 +365,8 @@ calculations. `map`/`groups` are user-facing constructors; direct `F,F0` input i
 available for advanced affine charts.
 
 `ParameterConstraints` stores additional equality/inequality rows after the
-chart has been chosen. By default, constraints attached to a `ParameterChart`
-are interpreted in the reduced coordinates. Use `symbols=:original` to write
+coordinates have been chosen. By default, constraints attached to a
+`ParameterCoordinates` are interpreted in the reduced coordinates. Use `symbols=:original` to write
 constraints in the original chart and pull them back through `F,F0`.
 
 `RestrictedRegime` separates weak-closure geometry from open-cell dominance
@@ -378,7 +392,13 @@ propagate to the caller. A canonical empty condition is different from
 mean unmaterialized data or that a chart/interface representation is not
 available for the current nullity.
 
-Default chart selection:
+`ParameterChart` is a compatibility type alias for `ParameterCoordinates`;
+`parameter_chart(...)` is a deprecated forwarding constructor. Neither defines
+a second coordinate implementation. The embedding has full column rank: it
+identifies, fixes, or reparameterizes existing axes rather than adding
+independent parameter directions.
+
+Default coordinate selection:
 
 - binding-only analysis uses `:qK`;
 - BNC/catalysis analysis uses `:wKk`.
@@ -386,8 +406,11 @@ Default chart selection:
 The public functions are:
 
 ```julia
-parameter_chart
+parameter_coordinates
 parameter_constraints
+analyze_regimes
+update_constraints!
+calc_R
 restrict_polyhedron
 restrict_regime
 restrict_regimes
@@ -423,8 +446,11 @@ boundary-only candidates by default. `multistability_profile` uses
 `strict_asymptotic=true` in `mode=:asymptotic_R`.
 
 `multistability_profile` samples the constraint region first, then counts how
-many stable restricted BNC regimes contain each accepted sample. This makes the
-R-index denominator explicit: `denominator=:constraint_region`.
+many D-stability-certified restricted BNC regimes contain each accepted sample.
+The retained `stable_*` field names and `stable_regime_intersections` refer to
+that certificate; they do not turn a negative or undetermined certificate into
+a pointwise instability claim. This makes the R-index denominator explicit:
+`denominator=:constraint_region`.
 
 `multistability_profile(...; mode=:asymptotic_R)` strips offsets and samples
 recession-cone membership, returning `denominator=:constraint_cone`.
@@ -444,6 +470,27 @@ change nonsingular BNC regimes. Report scripts that later filter
 `singular=false` can call
 `match_regimes!(model; warn_singular_propagation=false)` and inspect the
 diagnostics explicitly.
+
+### `RegimeAnalysis` ownership and lifecycle
+
+`src/RegimeAnalysis.jl` owns a selected source catalog, a copied constraint
+family, eagerly computed `RestrictedRegime` snapshots, and a numerical cache.
+Original regime IDs survive restriction; `analysis[id]` selects by that source
+ID, rather than by position in a filtered vector. Supported high-level
+coordinate families are binding `:qK` and BNC `:wKk`. The lower-level
+restriction API also has `:qKk` support.
+
+`analyze_regimes` accepts a `Bnc`, binding/BNC/catalysis regime, or the
+model's current `CatalysisData`. A catalysis selection expands to matching BNC
+regimes. It rejects `SIMOPaths`, whose support uses the projected base space;
+`calc_R(paths)` measures those supports directly.
+
+`update_constraints!` constructs the new restricted geometry before replacing
+the current constraint version, then increments `version` and clears numerical
+caches. Old snapshots and `RResult` values retain their version. Analyses also
+record `Bnc._definition_revision` and reject stale access after supported model
+changes. This guard does not make arbitrary mutation of model fields safe.
+The source model and returned cache objects should be treated as frozen.
 
 ## Public API Conventions
 
@@ -525,6 +572,11 @@ feasible=true/false/nothing
 stable=true/false/nothing
 ```
 
+For regime APIs, `stable` filters the D-stability result returned by
+`is_dstable`; `stable=false` selects negative certificates rather than proving
+every parameter point unstable. Undetermined results are retained only when
+the filter is `nothing`.
+
 Assignment and search APIs use:
 
 ```julia
@@ -583,7 +635,7 @@ Maintenance rules:
   `CatalysisData`; the Bnc graph is not cached. The binding qK classifier lives
   on its graph object.
 - `Bnc._regimes_affine_lock` protects top-level binding, catalysis, and Bnc
-  regime construction. Regime-level condition, stability, and volume caches do
+  regime construction. Regime-level condition, stability, and legacy volume caches do
   not have a uniform object lock. Concurrent first materialization therefore
   requires the subsystem-specific contract documented below.
 - During threaded affine seed analysis, each vertex publishes its resolved
@@ -729,36 +781,102 @@ visible while giving report scripts a structured way to audit them. A failed
 inner `qK -> x` binding solve always terminates the integration; it is never
 replaced by a zero derivative or reported as a successful plateau.
 
-## Volume Layer
+## Regime Measures and Numerical Backends
 
-`Volume` is defined in `src/volume_calc.jl`:
+The maintained entry point is `calc_R`, returning one `RResult` rather than a
+`Volume` or a vector of volumes. `src/RTypes.jl` defines:
 
-```julia
-Volume(mean, var)
-```
+- `REstimate`: `R`, `error`, `status`, and `error_kind`;
+- `RResult`: the union estimate, `per_region` estimates keyed by source
+  regime/path IDs, coordinate metadata, analysis version, numerical
+  configuration, and diagnostics.
 
-Volume estimation lives in `src/volume_calc_impl.jl`.
+The union counts overlapping supports once. Coordinates, their scaling, and
+the external constraint domain define the measure; the fraction is not an
+intrinsic property of an unqualified regime label.
 
-Main routes:
+`src/RegimeIntegration.jl` routes analyses, models, regimes, polyhedra, and
+`SIMOPaths`, validates configuration, and implements the integration backend.
+Without a box, `asymptotic=:auto` homogenizes offsets and measures normalized
+recession-cone solid angle in independent logarithmic coordinates. With
+`box=(lower, upper)`, it measures finite affine volume. Explicit
+`asymptotic=true` with a box intersects the homogenized supports with that box.
+The denominator is the allowed external domain under the same convention.
 
-- binding regime volume can use the qK classifier route or the polyhedra route;
-- Bnc regime volume uses wKk-space constraints;
-- raw polyhedron volume uses Monte Carlo sampling.
+`src/RegimeMonteCarlo.jl` implements the default `method=:monte_carlo`. It
+counts union membership directly using a shared deterministic sample stream,
+bounded coordinate batches, and reusable membership workspaces. It stores a
+bit mask for the allowed sample domain, rather than every sampled coordinate.
+`samples` and `rng_seed` configure this backend; 95% Wilson intervals appear in
+`diagnostics.confidence_intervals`. The reported sampling `error` is an interval
+margin, not a variance.
 
-Sampling keywords:
+`method=:integration` selects analytic low-dimensional cone angles, exact
+rational finite-polytope volumes, or the MvNormalCDF Genz backend.
+`method=:deterministic` requires an available deterministic route;
+`method=:qmc` explicitly requests Genz cone integration. Integration uses
+`abstol`, `reltol`, `maxevals`, and `max_cells`. Both backend families honor a
+`time_limit` between work units and return structured status/diagnostics.
+Integration error estimates are not confidence intervals. Consult the
+[user guide](docs/user_guide.md#regime-measures-and-updates) for exact scope and
+status meanings.
 
-```julia
-sampler=:gaussian
-sampler=:uniform_box
-batch_size
-time_limit
-reltol
-abstol
-show_progress
-```
+`RegimeAnalysis.cache` owns geometry/configuration-dependent numerical reuse;
+constraint updates invalidate it. Completed results are versioned snapshots;
+time-limited requests are not cached. Raw polyhedra and path calls use their
+own projected supports and do not write a source regime's legacy volume field.
 
-`get_volume` and `get_volumes` use cached `volume` fields. Force a refresh with
-`recompute=true`.
+`Volume` remains defined in `src/volume_calc.jl`, and some model/path fields
+retain historical storage for compatibility. `calc_volume`, `get_volume`,
+`get_volumes`, and `R_index` in `src/old_api.jl` forward to `calc_R`, warn, and
+return `RResult`. They no longer use an independent volume-estimation engine.
+`src/volume_calc_impl.jl` now contains `calc_chainlength` and a shared Wilson
+statistical helper; its filename does not describe the current measure router.
+
+## Recession Geometry and Edge Policy
+
+`src/utils/recession_geometry.jl` exports three diagnostic queries:
+
+- `recession_geometry(poly)`: finite feasibility/dimension, ambient dimension,
+  recession dimension, and `asymptotic` (recession dimension equals the
+  polyhedron's own affine dimension).
+- `facet_recession_geometry(poly, c, c0)`: source geometry plus the intersection
+  with $c^Tz+c_0=0$. `kind=:width` retains the source recession cone;
+  `:recession_boundary` cuts a proper face from it. `:empty` and `:not_facet`
+  distinguish absent or non-facet intersections.
+- `edge_recession_geometry(graph, from, to; chart=nothing)`: endpoint facet
+  diagnostics and the actual common interface's `interface_dim`,
+  `interface_recession_dim`, and `interface_full_recession`. Endpoint kinds
+  can disagree, giving `kind=:mixed`.
+
+These queries use the floating-point CDD backend and linearity detection.
+Exact model coefficients do not turn them into exact-arithmetic dimension
+certificates. They normalize copies rather than mutating the caller's polyhedra.
+
+Graph queries use native dominance geometry: binding `:x`, catalysis `:v`
+(or explicitly `:xk`), and BNC `:xk`, before catalytic steady-state balance.
+Projected parameter charts are excluded from this query because singular maps
+can change facet dimensions. A generic polyhedron graph does not retain its
+source polyhedra and cannot answer the graph query; use the polyhedron helpers
+with the original inputs.
+
+`src/utils/recession_graph.jl` derives temporary edge-style dictionaries and
+short-lived source-polyhedron reuse. It retains no extra model-level geometry
+cache. Model-backed graph views with `asymptotic=true` exclude interfaces whose
+recession dimension is below their own finite interface dimension. Ordinary
+regime plots draw those interfaces dashed and the rest solid. `edge_linestyle`
+can override presentation. The decision uses `interface_full_recession`, not
+`kind` alone: a recession boundary of a full-dimensional cone can still be
+full-dimensional in its own facet. Generic polyhedron graphs default to solid
+edges and reject source-based asymptotic filtering. Custom shortcut edges
+without stored native facets likewise default to solid and are rejected by
+`asymptotic=true`. Vector edge labels/styles follow the original graph edge
+order; filtering preserves their edge identity.
+
+SIMO uses the stronger, scan-specific condition described below. These policies
+must remain separate from `is_asymptotic(regime)` and from `calc_R`'s choice of
+finite or recession measure. The geometric reasoning and finite-width strip
+example are in [the fiber design](docs/fiber_chamber_design.md#recession-facets-and-asymptotic-path-pruning).
 
 ## Symbolic Layer
 
@@ -814,9 +932,11 @@ current API. They will be introduced together with connected-stratum and
 verified-adjacency algorithms, rather than as unpopulated placeholder types.
 
 The production solver currently supports a coordinate-aligned
-one-dimensional qK fiber. `SIMOPaths` is the compatibility facade: it
-enumerates ordered regime paths, attaches the corresponding `FiberProblem`,
-and lazily computes conditions and volumes. The default
+one-dimensional binding qK fiber. `SIMOPaths` remains binding-only when
+catalysis is attached; it does not enumerate catalytic steady-state paths in
+`:wKk`. It enumerates candidate ordered regime paths, attaches the corresponding
+`FiberProblem`, and by default lazily computes their common-base existence
+conditions. The default
 `condition_method=:pair_memo_dag` backend is the pair-memoized DAG solver
 ported from the former main implementation. It caches reusable subpath
 conditions by endpoint pair and evaluates their dependency plans bottom-up.
@@ -827,9 +947,28 @@ bulk requests use the same backend, and a later uncached endpoint request
 schedules another DAG plan.
 
 Caller-supplied `rgm_paths` are normalized without mutating the input and must
-follow real, correctly oriented edges of the selected SIMO graph. Empty paths,
+follow real, correctly oriented edges of the full SIMO orientation. With `asymptotic=true`, valid supplied paths can
+subsequently be filtered by the recession policy. Empty paths,
 repeated or out-of-range regimes, fabricated interfaces, and cyclic path unions
-raise `ArgumentError` before either condition backend runs.
+raise `ArgumentError` before the condition backend runs.
+
+`SIMOPaths(model, input; asymptotic=true)` first prunes interfaces whose
+projected common-interface condition has recession dimension below the full
+held-parameter base dimension. Original source/sink sets are retained during
+enumeration, so removing edges cannot manufacture scan endpoints. The
+constructor then eagerly computes complete candidate path conditions and retains
+only those with full-dimensional recession support. Edge checks are necessary
+but do not replace this final common-base test. Finite-width non-asymptotic
+regimes remain when their entry/exit interfaces and complete path pass. The
+resulting qK graph is the union of retained complete paths. Temporary rejected
+path/subpath caches are released; final path conditions remain materialized.
+
+`get_SIMO_graph(model, input; asymptotic=true)` performs only edge pruning.
+`get_polyhedron(paths, id)` still returns the finite affine existence condition
+with offsets, including for an asymptotically filtered object. Path IDs belong
+to the constructed object and can change after filtering. This constructor has
+no external-constraint argument; constraints passed later to `calc_R(paths)`
+restrict existing supports and do not recompute the graph in a reduced base.
 
 The SIMO DAG is not a complete orientation of the binding x graph. Edges with
 no qK interface, edges skipped by the high-nullity policy, and interfaces whose
@@ -848,10 +987,12 @@ errors that point to `condition_method=:pair_memo_dag`.
 
 `SIMOPaths` caches:
 
-- its `FiberProblem`, qK graph, source/sink nodes, and candidate regime paths;
+- its `FiberProblem`, qK graph, source/sink nodes, candidate regime paths, and
+  the `asymptotic` construction policy;
 - the internal pair-condition backend and its vertex/interface/pair caches;
 - an immutable tuple-key path index derived from the vector paths;
-- path polyhedra, explicit path-feasibility flags, and path volumes.
+- path polyhedra and explicit path-feasibility flags;
+- legacy `path_volume` storage, separate from the maintained `calc_R` route.
 
 The exported `get_sources(paths)` and `get_sinks(paths)` accessors return
 sorted copies, preserving the former one-dimensional facade contract.
@@ -862,11 +1003,18 @@ Each path-feasibility entry is `nothing` until its condition is computed, then
 becomes `true` or `false`. `is_feasible(paths, path)` computes the condition on
 demand and returns the Boolean result.
 
+Enumeration alone is not a feasibility result. `summary_RO_path` currently
+groups the retained enumerated candidates. With the default constructor it
+does not silently remove infeasible or lower-dimensional paths; an object
+constructed with `asymptotic=true` has already passed the full-path filter.
+`get_conditional_slice_types` resolves each support
+and exposes its feasibility, dimension, and `full_dimensional` flag.
+
 A missing tuple path in a solved pair map is represented by an empty condition
 and `path_feasible=false`; it is not treated as an internal error. A nonempty
-condition means that the candidate path is feasible. Full-dimensional
-conditions describe generic paths, while lower-dimensional nonempty conditions
-describe boundary-only degeneracies.
+condition means that the closed path existence set is feasible. Full-dimensional
+conditions have ambient finite support; lower-dimensional nonempty conditions
+are boundary degeneracies. Recession dimension is a separate diagnostic.
 
 Returned SIMO path polyhedra are borrowed mutable cache objects; bulk getters
 copy the outer vector, not each `Polyhedron`. Callers must not apply mutating
@@ -883,17 +1031,25 @@ cell complex and its incidence data must remain authoritative.
 `src/SIMO.jl` includes the facade implementation under `src/simo/`:
 
 - `core.jl`: `SIMOPaths`, path enumeration, graph helpers, and fiber facade;
-- `polyhedra.jl`: backend routing, path conditions, feasibility, and volumes;
+- `polyhedra.jl`: backend routing, path conditions, and feasibility;
 - `reaction_order.jl`: reaction-order summaries along paths;
 - `display.jl`: printing and path formatting.
 
 Path conditions are lazy per-object caches and are not automatically
-recomputed. Path-volume caches can be refreshed with `recompute=true`.
+recomputed after source-model mutation; rebuild the path object. Current path
+measures use `calc_R` on those conditions.
 Concurrent calls that mutate caches on the same `SIMOPaths` instance must be
 serialized by the caller; one pair-DAG solve may itself use internal worker
 threads. Separate instances are safe to solve concurrently when they use
 different `Bnc` models, or when all shared binding qK conditions have already
 been materialized and subsequent access is read-only.
+
+`observe_x=[:x1, :x2]` selects separate species response columns. Positive
+weighted sums, symbolic output weights, and output-dominance refinement are
+not implemented by this selector. Regular slopes are currently converted to
+`Float64` and rounded to three decimals before grouping; close exact exponents
+can therefore share a displayed signature. Expression-level or exact symbolic
+classification must retain the underlying affine maps.
 
 Scalar reaction-order path deduplication is run-length based. Consecutive
 `NaN` values collapse to one explicit singular-segment marker, including at
@@ -936,7 +1092,8 @@ Maintenance notes:
 
 - Plotting-style kwargs may pass through `kwargs...` to Makie / GraphMakie.
 - Package-specific mathematical semantics should use explicit keywords such as
-  `chart`, `ranges`, `fixed`, and `asymptotic_only`.
+  `chart`, `ranges`, `fixed`, and `asymptotic` for graph/path filtering.
+  Classifier APIs retain their separate `asymptotic_only` keyword.
 - The extension can later be split into Makie-only and GraphMakie-specific
   extensions.
 
@@ -945,7 +1102,7 @@ Maintenance notes:
 `src/BindingAndCatalysis.jl` is the module entry point. Its load order is:
 
 1. Dependencies and exact numeric types.
-2. `volume_calc.jl` and shared core types.
+2. `volume_calc.jl`, `RTypes.jl`, and shared core types.
 3. `Bnc`, `CatalysisData`, `BindRegime`, and `Regimes` struct definitions.
 4. `initialize.jl`.
 5. Mathcore files:
@@ -972,11 +1129,16 @@ Maintenance notes:
    - `BindingRegimeGraph.jl`
    - `CatalysisRegimeGraph.jl`
    - `BncRegimeGraph.jl`
+   - `utils/recession_geometry.jl`
+   - `utils/recession_graph.jl`
 10. High-level APIs:
    - `FiberChamber.jl`
    - `SIMO.jl`
    - `symbolics.jl`
    - `RegimeConstraints.jl`
+   - `RegimeAnalysis.jl`
+   - `RegimeIntegration.jl`
+   - `RegimeMonteCarlo.jl`
    - `visualize.jl`
    - `old_api.jl`
 
@@ -993,7 +1155,7 @@ files that depend on methods loaded later.
 - `src/RegimeCore.jl`: shared network accessors, regime getters, filters,
   affine maps, condition accessors.
 - `src/BindingRegime.jl`: binding regime construction, summary, neighbors,
-  volume access.
+  legacy volume storage.
 - `src/CatalysisRegime.jl`: catalysis regime construction and conditions.
 - `src/BncRegime.jl`: Bnc regime matching, fixed-point conditions, stability.
 - `src/BncControl.jl`: BNC linear control models, control metrics,
@@ -1017,7 +1179,12 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 - `src/regime_assign.jl`: compiled classifiers and assignment.
 - `src/numeric.jl`: qK/x Jacobian numerical helpers.
 - `src/volume_calc.jl`: `Volume` type.
-- `src/volume_calc_impl.jl`: Monte Carlo volume estimation and volume routing.
+- `src/volume_calc_impl.jl`: chain-length diagnostics and shared Wilson helper.
+- `src/RTypes.jl`: `REstimate` and `RResult` value types.
+- `src/RegimeAnalysis.jl`: owned restrictions, source revision checks,
+  constraint updates, and versioned cache lifetime.
+- `src/RegimeIntegration.jl`: `calc_R` routing, integration, and measure geometry.
+- `src/RegimeMonteCarlo.jl`: batched direct-membership Monte Carlo for `calc_R`.
 - `src/RegimeConstraints.jl`: analysis-time parameter constraints, restricted
   regime diagnostics, stable regime intersections, and constrained
   multistability/R-index sampling.
@@ -1025,6 +1192,8 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 ### Graphs, Symbolics, and Workflows
 
 - `src/*RegimeGraph.jl`: binding, catalysis, and Bnc graph construction.
+- `src/utils/recession_geometry.jl`: polyhedron/facet/native-edge diagnostics.
+- `src/utils/recession_graph.jl`: temporary recession edge policy for graph views.
 - `src/FiberChamber.jl` and `src/fiber/core.jl`: variation subspaces, quotient
   charts, fibers, and conditional slice records.
 - `src/fiber/axis1d_pair_memo.jl`: coordinate-aligned one-dimensional problem,
@@ -1044,6 +1213,9 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 - vertex terminology -> regime terminology;
 - legacy `get_mixed_*` aliases -> `get_bnc_*` APIs;
 - SISO -> SIMO;
+- `ParameterChart` / `parameter_chart` -> `ParameterCoordinates` /
+  `parameter_coordinates`;
+- volume/R-index entry points -> `calc_R` and `RResult`;
 - qssKk -> wKk;
 - `get_regime` / `get_regimes` binding convenience aliases.
 
@@ -1051,6 +1223,9 @@ Compatibility policy:
 
 - SISO aliases are kept for notebook/report compatibility, but new code should
   use SIMO names.
+- `is_stable(rgm)` and the `BncRegime.is_stable` property are deprecated
+  forwarding aliases; maintained code uses `is_dstable(rgm)` and
+  `BncRegime.is_dstable` for the D-stability certificate.
 - Main-branch keyword spellings are not compatibility aliases:
   `condition_solver`, `recalculate`, `rel_tol`, `abs_tol`, and stability's
   `return_code` fail with a migration message. Maintained code uses
