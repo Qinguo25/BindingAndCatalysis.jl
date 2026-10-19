@@ -109,6 +109,11 @@ end
 
 Attach or update catalysis data on a `Bnc` model in-place.
 
+Failed updates restore the previous definition, conservation-coordinate order,
+catalogs, helpers, diagnostics, and definition revision. Existing analyses stay
+valid after a rejected update. Successful updates invalidate old analyses as
+usual. Definition updates must not run concurrently with reads or enumeration.
+
 # Arguments
 
   - `bnc`: Binding network model to update.
@@ -172,29 +177,46 @@ function update_catalysis!(
         Π2
     end
 
-    # A definition update may replace coordinates and shared regime catalogs.
-    # Increment before the first mutation, including updates which fail later.
-    model._definition_revision += UInt64(1)
-    if !isnothing(q_picked)
-        q_idx = locate_sym_qK.(Ref(model), q_picked)
-        new_order = vcat(q_idx, setdiff(1:(model.d), q_idx))
-        _change_q_L_order!(model, new_order)
-        _remove_regime_data!(model)
-    else
-        @info "q_cat is not picked, the catalysis will involve the first r_v q by default"
-    end
+    # CatalysisData may reorder or replace conservation rows before finishing
+    # validation. Snapshot references, not the potentially large regime caches;
+    # only L, q_sym, and diagnostics are mutated in place on this route.
+    previous = (
+        fields=ntuple(i -> getfield(model, i), fieldcount(typeof(model))),
+        L=copy(model.L), q_sym=copy(model.q_sym), diagnostics=copy(model._diagnostics),
+    )
+    try
+        model._definition_revision += UInt64(1)
+        if !isnothing(q_picked)
+            q_idx = locate_sym_qK.(Ref(model), q_picked)
+            new_order = vcat(q_idx, setdiff(1:(model.d), q_idx))
+            _change_q_L_order!(model, new_order)
+            _remove_regime_data!(model)
+        else
+            @info "q_cat is not picked, the catalysis will involve the first r_v q by default"
+        end
 
-    n_old_k = size(Π, 1)
-    n_independent_k = isnothing(F) ? n_old_k : size(F, 2)
-    k_sym = if isnothing(k_sym)
-        Symbolics.variables(:k, 1:n_independent_k)
-    else
-        name_converter(k_sym)
+        n_old_k = size(Π, 1)
+        n_independent_k = isnothing(F) ? n_old_k : size(F, 2)
+        k_sym = if isnothing(k_sym)
+            Symbolics.variables(:k, 1:n_independent_k)
+        else
+            name_converter(k_sym)
+        end
+        v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:size(Π, 1)) : name_converter(v_sym)
+        w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
+        model.catalysis = CatalysisData(model, Γ, Π, k_sym, w_sym, v_sym, F, F0)
+        _warn_if_free_energy_qK2x_disabled(model)
+    catch
+        for i in eachindex(previous.fields)
+            setfield!(model, i, previous.fields[i])
+        end
+        # Restore the original mutable objects too: callers may retain aliases.
+        copyto!(model.L, previous.L)
+        copyto!(model.q_sym, previous.q_sym)
+        empty!(model._diagnostics)
+        merge!(model._diagnostics, previous.diagnostics)
+        rethrow()
     end
-    v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:size(Π, 1)) : name_converter(v_sym)
-    w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
-    model.catalysis = CatalysisData(model, Γ, Π, k_sym, w_sym, v_sym, F, F0)
-    _warn_if_free_energy_qK2x_disabled(model)
     return nothing
 end
 

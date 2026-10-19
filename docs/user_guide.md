@@ -8,6 +8,11 @@ point; [Architecture.md](../Architecture.md) documents implementation and cache
 contracts, and the [data-structure inventory](data_structures.md) is intended
 for maintainers.
 
+For a first complete script, use [Getting started](getting_started.md). It
+defines matrix signs, physical totals, finite versus approximate solutions,
+and expected outputs without requiring implementation knowledge. Use the
+[public API navigation](api_reference.md) to find a function family.
+
 The main workflows are:
 
 | Task | Entry point | Scope |
@@ -19,6 +24,18 @@ The main workflows are:
 | One-input path types | `SIMOPaths`, Section 15 | Binding `qK` candidates and common-slice conditions |
 | Finite catalytic dynamics | `simulate_catalysis_trajectory`, Section 13 | Numerical trajectories with solver diagnostics |
 
+Jump to [model/coordinate conventions](#3-coordinate-and-symbol-order),
+[finite solving and derivatives](#4-converting-between-x-and-qk),
+[assignment and all closures](#6-assigning-points-to-regimes),
+[catalytic matrix definitions](#9-adding-catalysis),
+[BNC formulas and certificates](#10-catalysis-and-bnc-regimes),
+[control](#11-linear-bnc-control-and-responsiveness),
+[constraints](#12-constrained-multistability-and-r-index),
+[dynamics and finite roots](#13-catalysis-and-adaptation-simulations),
+[SIMO](#15-simo-workflows), [troubleshooting](#17-common-issues),
+[constrained measures](#19-dominance-labels-and-constrained-analysis), or
+[fiber geometry](#20-fiber-geometry).
+
 ## 1. Quick Start
 
 For numerical work:
@@ -26,6 +43,12 @@ For numerical work:
 ```julia
 using BindingAndCatalysis
 ```
+
+Start Julia with `julia --project=.` from the repository root after running
+`Pkg.instantiate()` in that project. For a separate analysis environment or
+the optional plotting environment, follow the [installation instructions](../README.md#installation).
+The numerical documentation examples were checked with Julia 1.13.2;
+the project does not declare a minimum supported Julia version.
 
 For plotting, load a Makie backend and `GraphMakie` before loading the package:
 
@@ -49,6 +72,7 @@ Build a binding model from a reaction matrix `N`:
 ```julia
 model = Bnc(
     N = [1 1 -1],
+    L = [1 0 1; 0 1 1],
     x_sym = [:S, :E, :C],
     q_sym = [:qS, :qE],
     K_sym = [:K],
@@ -66,7 +90,7 @@ show_equilibrium(model)
 Solve `qK -> x`, assign the point to a regime, and inspect the local formula:
 
 ```julia
-logqK = [0.0, 0.0, -1.0]
+logqK = [0.0, -1.0, -1.0] # [qS,qE,K]=[1,0.1,0.1]
 
 logx = qK2x(model, logqK; input=:log, output=:log)
 idx = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
@@ -76,6 +100,12 @@ rgm
 show_condition_qK(rgm)
 show_expression_x(rgm)
 ```
+
+The finite solution in species order `[S,E,C]` is approximately
+`[0.909902,0.00990195,0.0900980]`. This example selects a regular regime;
+the corresponding dominance prediction is `[1,0.01,0.1]`. The
+[complete script](examples/binding_equilibrium.jl) verifies it independently
+using the quadratic binding equation and the full numerical residual.
 
 This is the basic workflow to remember:
 
@@ -88,6 +118,21 @@ This is the basic workflow to remember:
 ## 3. Coordinate and Symbol Order
 
 The package uses several coordinate vectors.  Their order matters.
+
+The defining equations are $q=Lx$ and $\log_{10}K=N\log_{10}x$.
+For `n` species, `r` binding relations, and `d` totals, `N` is `r×n` and `L`
+is `d×n`; columns follow `x_sym`, `N` rows follow `K_sym`, and `L` rows follow
+`q_sym`. The standard independent binding case has `d+r=n`, independent rows,
+nonnegative `L`, and `L*N'==0`. Physical inputs are strictly positive. With
+`N=[1 1 -1]` and species `[S,E,C]`, $K=SE/C$ is a dissociation constant;
+changing the row's sign defines its reciprocal.
+
+If `L` is omitted, it is generated from `N`; the constructor does not infer
+the desired physical conservation laws from `q_sym` names. Supply explicit
+`L` when totals have established meanings. If `N` is omitted, it is generated
+from `L`, so inspect `show_equilibrium` before interpreting the constants.
+For a two-step network with the weighted total $qS=S+C_1+2C_2$, see
+[the complete modeling example](getting_started.md#define-the-model-before-naming-its-coordinates).
 
 | Vector | Meaning |
 | --- | --- |
@@ -148,7 +193,7 @@ logqK = x2qK(model, logx; input=:log, output=:log)
 Solve concentrations from totals/constants:
 
 ```julia
-logqK = [0.0, 0.0, -1.0]
+logqK = [0.0, -1.0, -1.0]
 logx = qK2x(model, logqK; input=:log, output=:log)
 ```
 
@@ -157,6 +202,14 @@ Check the residual:
 ```julia
 qK2x_residual(model, logx, logqK; input=:log)
 ```
+
+Finite numerical methods return only after the complete log-coordinate
+`qK2x_residual` is finite and its infinity norm is at most
+`max(abstol, reltol * max(1, norm(logqK, Inf)))`. A failed solve or an
+unconverged iterate raises an error; reaching `maxiters` does not make the last
+iterate an equilibrium. `warn_on_maxiters=false` suppresses an additional
+warning, not this failure check. Homotopy also checks the ODE solver's return
+status before validating its endpoint.
 
 Available `qK2x` methods:
 
@@ -170,11 +223,47 @@ qK2x(model, logqK; input=:log, output=:log, method=:regime)
 
 Practical guidance:
 
-- If unsure, omit `method`; the package chooses a default.
-- Use `:homotopy` when robustness matters more than speed.
+- For ordinary pointwise solves, omit `method`: the default is `:free_energy`
+  when `model.L * model.N'` is zero and `:homotopy` otherwise.
+- Use `:homotopy` to follow a path through log-parameter space, optionally
+  supplying compatible `startlogqK` and `startlogx`.
 - Use `:regime` as a local affine predictor near a known regular regime.
-- `:free_energy` is only valid for models satisfying its structural condition;
-  otherwise the package redirects to `:homotopy`.
+- An explicit `:free_energy` request is redirected to `:homotopy` when
+  `model.L * model.N'` is nonzero.
+
+`method=:regime` and the legacy `use_vtx=true` route return a dominance-based
+affine approximation. They deliberately do not carry the finite-equilibrium
+residual guarantee; evaluate `qK2x_residual` separately when using a predictor
+as an initial guess or comparing it with a finite solution.
+
+### Finite reaction orders
+
+```julia
+J = logder_x_qK(model; x=logx, input=:log)
+Jinv = logder_qK_x(model; x=logx, input=:log)
+J_from_parameters = logder_x_qK(model; qK=logqK, input=:log)
+size(J) # (model.n, model.d+model.r)
+```
+
+`J[i,j]` is $\partial\log x_i/\partial\log(qK)_j$ at the finite equilibrium,
+holding every other `qK` coordinate fixed. Rows follow `x_symbol(model)`;
+columns follow `qK_symbol(model)`. `Jinv` reverses the mapping and its row and
+column orders. The `∂logx_∂logqK` and `∂logqK_∂logx` names are aliases.
+For matrices with `d+r=n`, both have shape `n×n`. These finite derivatives
+vary with the numerical point, unlike constant regular-regime exponents.
+
+`qK2x(model, matrix; ...)` treats each column as a parameter point and returns
+species rows by sample columns. A parameter continuation is:
+
+```julia
+startqK = [0.0, -1.0, -1.0]
+endqK = [1.0, -1.0, -1.0]
+t, states = x_traj_with_qK_change(model, startqK, endqK; input=:log, output=:log)
+logx_matrix = trajectory_matrix(states) # species rows, saved continuation steps
+```
+
+The continuation parameter is not physical time. For physical catalytic
+trajectories, use Section 13.
 
 ## 5. Binding Regimes
 
@@ -236,6 +325,14 @@ Recommended convention:
 - use `get_binding_indices` when you need IDs,
 - use `get_binding_perms` when you need permutations.
 
+A binding "permutation" is a dominant-species selection vector of length
+`model.d`: its entry `i` is the species-column index selected for total row
+`i` of `L`. Entries may repeat; it is not necessarily a permutation of
+`1:model.n`. For the minimal `[S,E,C]`, `[qS,qE]` model, `[1,3]` means
+`qS≈S`, `qE≈C`; `[3,3]` means `qS≈C`, `qE≈C` and is singular.
+For weighted totals the selected contribution is `L[i,perm[i]]*x[perm[i]]`.
+Use `dominance_labels(regime).q` to read these choices with their coefficients.
+
 ## 6. Assigning Points to Regimes
 
 Assign a `qK` point:
@@ -271,6 +368,34 @@ Meaning of `asymptotic_only`:
 - `false`: use coefficient-aware conditions; better for concrete numerical
   points.
 
+The `_index` helpers return one integer catalog ID. The corresponding helpers
+without `_index` return one permutation vector. They do not return all matching
+closures. In `x` space, ties use the first maximizing species in column order.
+In `qK` space, multiple surviving regular classifier candidates raise an
+ambiguity error. If none survive, a fallback selects the first passing regular
+condition, or a best-fit regular regime if no condition passes. A returned
+representative therefore does not certify unique or exact closure membership.
+
+To enumerate every binding closure containing a point, evaluate conditions
+explicitly, including equality rows:
+
+```julia
+function binding_closures(model, logqK; tol=1e-8)
+    filter(get_binding_indices(model)) do id
+        C, C0, nullity = get_C_C0_nullity_qK(get_binding_regime(model, id))
+        condition_contains(C, C0, nullity, logqK; tol=tol)
+    end
+end
+matching = binding_closures(model, logqK)
+```
+
+This returns an empty vector when none pass, one ID for a unique closure, and
+several IDs on overlapping closed supports. `tol` is numerical membership
+tolerance; changing it does not establish unique physical classification.
+At `S=E=C=1`, all four `x`-space closures of the minimal model meet while the
+`x` assignment selects one representative. For an `x` closure test use
+`get_C_C0_x(regime)` with `nullity=0` and `condition_contains` at `logx`.
+
 ## 7. Regime Conditions and Affine Maps
 
 A binding regime condition is represented by equality and inequality rows:
@@ -303,6 +428,22 @@ get_affine_x2q(rgm)       # log x -> log q
 get_affine_x2qK(rgm)      # log x -> log qK
 get_affine_qK2x(rgm)      # log qK -> log x
 ```
+
+Each affine getter returns a tuple `(A,b)` representing
+`output_log = A*input_log + b`. For a regular binding regime:
+
+```julia
+H, H0 = get_affine_qK2x(rgm)
+size(H)  # (model.n, model.d+model.r)
+size(H0) # (model.n,)
+predicted_logx = H*logqK + H0
+```
+
+Rows follow `x_symbol(model)` and columns follow `qK_symbol(model)`.
+These are dominance predictions, not finite `qK2x` solutions. Offsets include
+logarithms of coefficients: if `qS≈2C2`, the prediction is
+`log10(C2)≈log10(qS)-log10(2)`. Keep the returned offset rather than using
+the matrix alone. Singular inverse data have the different interpretation below.
 
 Display symbolic conditions and formulas:
 
@@ -386,6 +527,23 @@ required, verify that the active Julia environment can load:
 using CairoMakie, GraphMakie, ImageFiltering
 ```
 
+The [optional environment setup](../README.md#plotting) and
+[complete plotting script](examples/visualization.jl) use the following return
+contracts. These are the specific signatures shown; overloads can differ.
+
+| Call | Return | Data or interpretation |
+| --- | --- | --- |
+| `draw_graph(graph;chart=:qK)` | `(figure,axis,graph_plot)` | Third result is the Makie graph plot object |
+| `plot_binding_regime_partition(model;axes,fixed)` | `(figure,axis,data)` | `data.axes`, `data.ranges`, `data.values`; binding IDs on the sampled grid |
+| `plot_bnc_regime_partition(model;axes,fixed)` | `(figure,axis,data)` | Same fields; BNC IDs, with `0` where no qualifying regime was assigned |
+| `SIMO_plot(binding,fixed_log,:qS)` | `(figure,axis)` | Finite binding input sweep and optional dominance overlays |
+| `plot_qcat_slice_with_flux(model;wKk,ranges)` | `(figure,axis,data)` | `data.ranges`, `.values`, `.flux`, `.feasible`, `.fixed_points`; [finite-root interpretation](#finite-catalytic-roots-on-a-slice) |
+| `plot_polyhedron_slices(polys;fixed_idx,fixed_value)` | `(figure,axis)` | Lower-level grid rendering of polyhedral slices; fixing/eliminating coordinates must leave three dimensions |
+
+For the SIMO signature, `fixed_log` follows `qK_symbol(paths)` after removing
+the scanned input. For model partitions, grid dimensions follow the order of
+`axes`. Use the returned `figure` in `save("figure.png",figure)` or `display`.
+
 ### Recession geometry and graph edges
 
 A finite-width regime can be full dimensional while its recession cone loses
@@ -448,6 +606,9 @@ Start with a binding model:
 model = Bnc(
     N = [1 0 1 -1 0;
          0 1 1  0 -1],
+    L = [1 0 0 1 0;
+         0 1 0 0 1;
+         0 0 1 1 1],
     x_sym = [:S, :P, :E, :C1, :C2],
     q_sym = [:qS, :qP, :qE],
     K_sym = [:K1, :K2],
@@ -474,16 +635,87 @@ update_catalysis!(
 )
 ```
 
-Parameter meanings:
+Before attachment, $qS=S+C_1$, $qP=P+C_2$, and $qE=E+C_1+C_2$.
+The catalytic definition is
 
-- `Π`: exponent matrix of flux monomials with respect to the picked species.
-- `Γ`: catalysis change matrix in the reduced conservation coordinates.
-- `x_picked`: species corresponding to columns of `Π`.
-- `q_picked`: conservation coordinates changed by catalysis.
-- `k_sym`: catalysis rate-constant names.
-- `w_sym`: catalysis-induced conserved quantities.
+$$
+\log_{10}v=\Pi\log_{10}x_{\rm picked}+F\log_{10}k+F_0,
+\qquad \dot q_{\rm picked}=\Gamma v.
+$$
 
-If `Π` already has one column per species in `x`, `x_picked` can be omitted.
+| Argument | Shape and order | Default or meaning |
+| --- | --- | --- |
+| `Π` | `nflux × length(x_picked)` | Exponents of picked species; rows follow flux order |
+| `x_picked` | Species selectors in `Π` column order | Omit only when `Π` already has `model.n` columns |
+| `Γ` | `length(q_picked) × nflux` | Positive entries produce the selected total; negative entries consume it |
+| `q_picked` | Changed totals in `Γ` row order | Supply explicitly; when omitted, leading conservation coordinates are used |
+| `F` | `nflux × nrate` | Independent log rates to per-flux log prefactors; default identity |
+| `F0` | Length `nflux` | Log10 prefactor offsets; default zero |
+| `k_sym` | Length `nrate` | Independent rate names, not necessarily one per flux |
+| `v_sym` | Length `nflux` | Flux names |
+| `w_sym` | Names for newly induced conservation laws | Unaffected totals are carried into `w` as well |
+
+If `Π` is omitted, supply `x_picked` with one species per flux; it defaults
+to the identity on those species. `Γ` is required for a catalysis definition.
+The formula uses the numerical units chosen for species, fluxes, and rates;
+rate constants must have units consistent with their monomials.
+
+For this example, $v_1=k_1C_1$, $v_2=k_2C_2$,
+$\dot qP=v_1-v_2$, and $\dot qS=-v_1+v_2$.
+The newly conserved total is $qTS=qS+qP$. Attachment reduces the dynamic
+coordinate to `qP` and carries `qE` along with `qTS`:
+
+```julia
+q_symbol(model)     # [:qP,:qTS,:qE]
+q_cat_symbol(model) # [:qP]
+w_symbol(model)     # [:qTS,:qE]
+wKk_symbol(model)   # [:qTS,:qE,:K1,:K2,:k1,:k2]
+show_conservation(model)
+show_reduced_catalysis_dynamics(model)
+```
+
+Thus `w_sym=[:qTS]` does not mean that `w` has only one coordinate. The
+constructor may reorder and replace total rows. Always inspect the resulting
+symbols/equations before preparing numerical vectors; preserve the domain
+`0<qP<qTS` for finite binding states in this example.
+
+### Shared rates and numerical parameter changes
+
+To give two fluxes one independent rate $k$ with
+$v_1=2kC_1$ and $v_2=kC_2$, use the same binding model and `Γ`/`Π`, with:
+
+```julia
+shared_rate = Bnc(
+    N=[1 0 1 -1 0;0 1 1 0 -1],
+    L=[1 0 0 1 0;0 1 0 0 1;0 0 1 1 1],
+    x_sym=[:S,:P,:E,:C1,:C2], q_sym=[:qS,:qP,:qE], K_sym=[:K1,:K2],
+)
+update_catalysis!(shared_rate;
+    Γ=Gamma, Π=Pi, x_picked=[:C1,:C2], q_picked=[:qP,:qS],
+    F=reshape([1,1],2,1), F0=[log10(2),0], k_sym=[:k],
+    w_sym=[:qTS],
+)
+```
+
+This uses a fresh binding model so the selected totals still have their
+original definitions. Replacing catalysis on a reduced model requires `Γ`
+rows consistent with that model's current conservation coordinates.
+`F0` is always a log10 offset. Here `F` has shape `(2,1)`, `k_symbol(shared_rate)`
+has one entry, and each flux still has its own per-flux prefactor.
+
+For a numerical rate change without changing model structure, copy the
+parameter vector instead of calling `update_catalysis!`:
+
+```julia
+# For the original two-independent-rate definition:
+p = zeros(length(wKk_symbol(model)))
+p2 = copy(p)
+p2[locate_sym_wKk(model,:k1)] += log10(2) # double k1 only
+```
+
+Successful structural updates invalidate old catalogs and `RegimeAnalysis`
+objects. A rejected update restores the previous definition. Do not update a
+model concurrently with enumeration or reads.
 
 ## 10. Catalysis and BNC Regimes
 
@@ -494,6 +726,10 @@ cat_rgms = get_catalysis_regimes(model)
 cat_ids = get_catalysis_indices(model)
 cat_perms = get_catalysis_perms(model)
 balance_rows = balance_equality_count(first(cat_rgms))
+cat_graph = get_catalysis_regimes_graph!(model)
+# With the optional visualization extension:
+# draw_graph(cat_graph; chart=:v)   # flux coordinates
+# draw_graph(cat_graph; chart=:xk)  # species + independent-rate coordinates
 ```
 
 `balance_equality_count` reports the number of steady-state balance
@@ -558,7 +794,7 @@ classification. `stability_code` is the explicit legacy numeric view (`1`,
 
 For a pure `BindRegime`, `is_dstable` returns `true` as a binding-only
 compatibility convention. This result cannot be used to infer stability of
-catalysis attached to the binding regime. `BncControl.stable` instead reports
+catalysis attached to the binding regime. `BncLinearControlModel.stable` instead reports
 Hurwitz stability of its specific linear state matrix, and finite steady-state
 root stability labels describe the individual roots.
 
@@ -570,6 +806,15 @@ get_C_C0_nullity_wKk(bnc_rgm)
 get_C_C0_xk(bnc_rgm)
 ```
 
+The two `get_C_C0_nullity_*` getters return `(C,C0,nullity)`:
+with `z=logqKk` or `logwKk`,
+the first `nullity` rows satisfy `C*z+C0 == 0`; remaining rows satisfy
+`C*z+C0 >= 0`. If `m` rows are returned, `C0` has length `m`, and `C` has
+`length(qKk_symbol(model))` or `length(wKk_symbol(model))` columns respectively.
+Use `condition_contains(C,C0,nullity,z;tol=1e-8)` to check both types of row.
+`get_C_C0_xk` instead returns `(C,C0)`; for an equality-first tuple in the
+native chart use `get_C_C0_nullity_xk`.
+
 BNC affine maps:
 
 ```julia
@@ -578,6 +823,82 @@ get_affine_wKk2xk(bnc_rgm)
 get_affine_wKk2v(bnc_rgm)
 get_affine_wKk2qcat(bnc_rgm)
 ```
+
+For a regular regime, each returns `(A,b)` for `output_log=A*logwKk+b`:
+
+```julia
+logwKk = [0.0,-1.0,-1.0,-1.0,0.0,0.0]
+regular_id = assign_bnc_regime_wKk(model,logwKk;max_nullity=0)
+regular_rgm = get_bnc_regime(model,regular_id)
+H, H0 = get_affine_wKk2x(regular_rgm)
+size(H) # (model.n, length(wKk_symbol(model))); (5,6) in this example
+predicted_logx = H*logwKk + H0
+```
+
+Species rows follow `x_symbol(model)` and parameter columns follow
+`wKk_symbol(model)`. `get_affine_wKk2xk` appends independent rate rows;
+its output order is `vcat(x_symbol(model),k_symbol(model))`.
+`get_affine_wKk2v` has `length(v_symbol(model))` output rows, and
+`get_affine_wKk2qcat` has `length(q_cat_symbol(model))` output rows. Every map
+has `length(wKk_symbol(model))` input columns. The chosen parameter point must
+also satisfy the regime's conditions before its formula is used as a local
+approximation.
+
+Obtain the steady-state flux approximation directly:
+
+```julia
+Hv, hv = get_affine_wKk2v(regular_rgm)
+size(Hv) # (2,6)
+predicted_logv = Hv*logwKk + hv
+```
+
+The map composes the species-and-rate map with the physical catalytic law.
+The same calculation can be written with public maps to inspect or verify
+the result:
+
+```julia
+A, a = get_affine_wKk2xk(regular_rgm)
+Z, z = get_affine_xk2v(get_catalysis_regime(regular_rgm))
+Hv_composed, hv_composed = Z*A, Z*a + z
+```
+
+Let $n_x$, $n_k$, $n_v$, and $n_p$ be the numbers of species, independent
+rates, fluxes, and `wKk` coordinates. Then `A` has shape
+$(n_x+n_k)\times n_p$, `Z` has shape $n_v\times(n_x+n_k)$, and `Hv` has
+shape $n_v\times n_p$. In particular, shared rates can give $n_k\ne n_v$.
+Writing `H,H0 = get_affine_wKk2x(regular_rgm)` and letting the
+$n_k\times n_p$ matrix $S_k$ select the independent rate coordinates
+from `logwKk`, the same formula is
+
+$$
+H_v=\Pi H+F S_k,\qquad h_v=\Pi H_0+F_0.
+$$
+
+Here $\Pi$ acts on the full species order; the constructor expands any
+`x_picked` selection into that order. Rate dependence is already included
+in the `wKk` input coordinates.
+
+The [complete catalytic script](examples/catalysis_steady_state.jl) asserts
+the direct and composed maps agree and checks the result against
+`logv1=logC1+logk1` and
+`logv2=logC2+logk2` at a nonzero parameter vector.
+
+These are finite affine state and flux maps for regular regimes. At nullity one,
+`get_affine_wKk2x` returns oriented rank-one compatibility/directional data,
+not a finite species solution. A source facet transverse to the free species
+direction maps to the singular compatibility support; its intercept and
+explicit rate terms must not be added again as though this were an inverse.
+The [affine-interface derivation](affine_edge_projection.md) explains the
+corresponding binding and BNC formulas, including cases without a valid
+single-hyperplane parameter interface.
+
+BNC graph conversion prefers a regular endpoint. When only nullity-one
+conversion is available, it checks transversality in the inner species map
+and requires a nonzero physical parameter normal. If those checks fail,
+the native `:xk` edge remains available and the `:wKk` slot is absent;
+the graph does not substitute a general lower-dimensional projection.
+A hyperplane obtained only from singular endpoints describes compatibility
+support and does not establish an oriented crossing along a parameter scan.
 
 The local binding derivative used in BNC dynamics is:
 
@@ -595,6 +916,18 @@ info.source
 hbd_source(bnc_rgm)
 ```
 
+`info.H` has one row and column per dynamic `qcat` coordinate, and
+`info.binding_nullity` reports the underlying binding regime's nullity.
+The provenance tags are:
+
+| `info.source` | Meaning | Interpretation |
+| --- | --- | --- |
+| `:exact_regime_derivative` | Derivative of a regular binding regime's affine dominance map | Exact for that regime approximation; differs from the finite equilibrium Jacobian in general |
+| `:numerical_binding_derivative` | Finite numerical binding derivative at a representative state of a singular binding regime | Representative derivative data; does not by itself establish a unique finite inverse or an asymptotic stability theorem |
+
+For a derivative at a specific finite operating point, use `logder_x_qK` from
+Section 4 rather than interpreting a provenance tag as a finite-state solve.
+
 Assign a `wKk` point to a BNC regime:
 
 ```julia
@@ -602,20 +935,29 @@ idx = assign_bnc_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
 ```
 
 The returned value is the regime's global BNC index. It remains stable when
-the default feasible-regime filter omits earlier entries.
+the default feasible-regime filter omits earlier entries. A return value `0`
+means no qualifying closure was found; check it before fetching a regime.
+If several qualify, the helper returns the first matching catalog entry.
 
 Plot a BNC partition:
 
 ```julia
-plot_bnc_regime_partition(
+bnc_figure, bnc_axis, bnc_data = plot_bnc_regime_partition(
     model;
     axes = [:K1, :k1],
-    fixed = Dict(:qTS => 0.0, :K2 => 0.0, :k2 => 0.0),
+    fixed = Dict(:qTS => 0.0, :qE => 0.0, :K2 => 0.0, :k2 => 0.0),
     ranges = (-4.0, 4.0),
     n = 100,
     chart = :wKk,
 )
 ```
+
+These `fixed` values and `ranges` are logarithmic: `:qE=>0.0` fixes `qE=1`.
+Fix every coordinate not listed in `axes` explicitly for a reproducible slice.
+The return is `(figure,axis,data)`; `data.axes` gives selected `wKk` indices,
+`data.ranges` the sampled axes, and `data.values` the BNC catalog IDs on the
+grid (`100×100` here). A zero ID means no qualifying regime was assigned at
+that grid point, rather than a proof that no finite steady state exists.
 
 ## 11. Linear BNC Control and Responsiveness
 
@@ -636,6 +978,35 @@ This is the standard state-space form:
 d state / dt = A * state + B * input
 output       = C * state + D * input
 ```
+
+Here `state` is $\delta\log_{10}q_{cat}$, `input` is the selected
+$\delta\log_{10}(w,K,k)$ coordinates, and `output` is the selected
+$\delta\log_{10}x$ or $\delta\log_{10}q_{cat}$. Unselected input coordinates
+are held fixed. A 1% physical parameter increase has input amplitude
+`log10(1.01)`; the linear model describes local perturbations, without the
+operating-point offsets of the affine steady-state map.
+
+With `s` dynamic states, `i` selected inputs, and `o` selected outputs,
+`A`, `B`, `C`, `D` have shapes `(s,s)`, `(s,i)`, `(o,s)`, `(o,i)`.
+State order follows `q_cat_symbol(model)`; input and output orders are stored
+in `ctrl.input` and `ctrl.output`.
+
+The default `timescale=:identity` gives normalized dynamics with `A=H_bd`.
+It does not infer physical time from a finite operating point. For a supplied
+positive vector `timescale=tau` in state order, both `A` and `B` are divided
+row by row:
+
+$$
+A(\tau)=\operatorname{diag}(1/\tau)A(1),\qquad
+B(\tau)=\operatorname{diag}(1/\tau)B(1).
+$$
+
+`C` and `D` are unchanged. Thus `timescale=fill(2.0,s)` halves `A` and `B`
+and preserves the dynamic DC gain. Choosing physical time constants requires
+external calibration; use the finite trajectory API for responses with
+specified physical concentrations and rate constants. The
+[control example](examples/linear_control.jl) checks reciprocal scaling,
+dimensions, DC gain, and the Gramian equation.
 
 In control terminology, `A` is the state/system matrix, `B` is the input/control
 matrix, `C` is the output/observation matrix, and `D` is the direct-feedthrough
@@ -1048,7 +1419,10 @@ For a constrained sampling estimate of multistability:
 profile = multistability_profile(
     model;
     constraints,
-    samples = 500_000,
+    samples = 10_000,
+    sampler = :uniform_box,
+    log_lower = -3.0,
+    log_upper = 3.0,
     mode = :finite_region,
 )
 ```
@@ -1057,6 +1431,20 @@ The denominator is the constraint region: sampling first accepts points that
 satisfy `constraints`, then counts how many D-stability-certified restricted BNC
 regimes contain each accepted point. Boundary-only closures are excluded by
 requiring `strict_feasible=true`.
+
+This example draws uniformly from the `[-3,3]` box in the independent reduced
+logarithmic coordinates, then conditions on the constraints. `log_lower` and
+`log_upper` accept scalars or vectors in
+`constraints.parameter_coordinates.reduced_symbols` order. `samples` is the
+requested number of accepted points; `max_draws` bounds all proposals, so check
+`accepted_samples`, `draws`, and `requested_samples`.
+
+The default `sampler=:gaussian` instead draws independent standard normal
+coordinates; `log_lower`/`log_upper` do not bound that distribution.
+`:finite_region` means affine membership retains offsets; it does not itself
+impose a finite box or imply uniform volume. Under a Gaussian sampler the
+answer is a conditional sampling probability. `calc_R(...;box=...)` in
+Section 19 is the direct API for a finite logarithmic-volume fraction.
 
 Use `mode=:asymptotic_R` for the asymptotic solid-angle R-index convention. This
 strips offsets, selects geometrically asymptotic regions with
@@ -1150,6 +1538,11 @@ candidate for a later explicit intersection check.
 
 ## 13. Catalysis and Adaptation Simulations
 
+For a complete model, finite steady-state residual, and trajectory with expected
+values, run [catalysis_steady_state.jl](examples/catalysis_steady_state.jl).
+
+### Trajectory interfaces
+
 For full catalysis dynamics from an initial `x`:
 
 ```julia
@@ -1158,6 +1551,7 @@ t, logx_traj = x_traj_cat(
     model,
     logx0,
     (0.0, 100.0);
+    k=ones(length(k_symbol(model))), # positive independent rates, in linear units
     input=:log,
     output=:log,
 )
@@ -1181,6 +1575,26 @@ traj.t
 traj.logqcat
 traj.qcat
 traj.diagnostics
+```
+
+`traj.logqcat` and `traj.qcat` are matrices with shape
+`(length(q_cat_symbol(model)), length(traj.t))`. Rows follow the catalytic
+state symbols and columns follow saved times. Check
+`traj.diagnostics.successful` and `traj.diagnostics.reached_final_time`;
+the remaining fields are `retcode`, `t_start`, `t_final`, `t_stop`, `n_saved`,
+and `maxiters`. Select saved times with `saveat`, for example
+`saveat=0.0:5.0:100.0` gives 21 columns over `(0,100)`.
+
+For a discontinuous parameter callback, make the solver stop at the event:
+
+```julia
+p0 = [0.0,-1.0,-1.0,-1.0,0.0,0.0] # current wKk order of Section 9 model
+p1 = copy(p0)
+p1[locate_sym_wKk(model,:k1)] += log10(1.01)
+step_time = 0.005
+step_trajectory = simulate_catalysis_trajectory(model;
+    qcat0=[0.1], logwKk=t -> t < step_time ? p0 : p1,
+    tspan=(0.0,0.01), tstops=[step_time], saveat=0.0:0.001:0.01)
 ```
 
 or split `w`, `K`, and reduced `k` blocks:
@@ -1222,6 +1636,7 @@ result = simulate_adaptation(
     input_sym = :qI,
     logtI = t -> t < 10.0 ? base[iqI] : base[iqI] + log10(2.0),
     tspan = (0.0, 200.0),
+    tstops = [10.0],
     observe = :Astar,
 )
 
@@ -1229,16 +1644,64 @@ result.t
 result.logtI
 result.logobserve
 result.logqcat
+result.diagnostics
 ```
 
 The `input_sym` selector permits the total name `:qI`. The historical
 `logtI` keyword and result field retain their API spelling.
 
 `simulate_adaptation` solves the catalysis dynamics and observes either a qcat
-coordinate or an `x` species.  When observing an `x` species, it repeatedly
+coordinate or an `x` species. Its `diagnostics` field carries the underlying
+trajectory's solver diagnostics, including success and final-time checks.
+When observing an `x` species, it repeatedly
 solves the binding problem along the trajectory.  Always inspect `NaN` values
 in `result.logobserve`; they indicate that the binding solve failed at that
-time point.
+time point. A successful ODE status does not certify every postprocessed
+species observation.
+
+`x_traj_cat(model,x0,tspan;k,...)` returns `(t,states)` with species vectors;
+`qK_traj_cat(model,qK0,tspan;k,...)` starts from full binding parameters and
+returns full `qK` vectors; `q_traj_cat` returns only total vectors. For these
+functions, `k` is a positive independent-rate vector in `k_symbol(model)`
+order, and `trajectory_matrix(states)` produces coordinate rows by time columns.
+The lower-level `catalysis_logx(model,logx0,tspan;k,...)` always takes log10
+species states and returns a SciML `ODESolution` with `.t`, `.u`, and `.retcode`.
+For fixed or time-dependent `wKk`, prefer `simulate_catalysis_trajectory` and
+its explicit completion diagnostics.
+
+### Finite catalytic roots on a slice
+
+For one or two dynamic totals, the optional plotting helper performs numerical
+root searches as well as drawing the flux slice:
+
+```julia
+using CairoMakie, GraphMakie, ImageFiltering
+# Uses the original two-rate model from Section 9.
+fig, ax, data = plot_qcat_slice_with_flux(model;
+    wKk=[0.0,-1.0,-1.0,-1.0,0.0,0.0],
+    ranges=(-2.0,-0.01), n=64, input_logspace=true, chart=:x)
+data.fixed_points
+```
+
+`wKk` and `ranges` are log10 values in this call. The returned named tuple has
+`ranges`, `values` (binding regime IDs, `0` where unavailable), `flux`,
+`feasible`, and `fixed_points`. The grid arrays have one dimension per `qcat`
+axis. Each `flux` entry is a vector of flux differences scaled by the largest
+flux at that point, so it represents direction and zeros rather than a physical
+flux magnitude. `feasible=false` marks failed/unavailable finite grid states.
+
+Each root record has `.idx`, `.logqcat`, `.stable`, and `.source==:numeric`.
+The finite root's `stable` label comes from a finite-difference Jacobian of the
+log-state dynamics; `missing` means it could not be computed. This differs
+from a regime D-stability certificate. The helper uses one-dimensional
+bracketing and grid/seed-based refinement, without a completeness certificate.
+Increase or change the sampled range and grid resolution when root
+coverage matters, and independently verify physical flux and binding residuals.
+
+The [complete scalar recipe](examples/catalysis_steady_state.jl) does that
+without plotting dependencies and finds `qP≈0.5` at these symmetric parameters.
+It uses an explicitly defined scalar bracket; it does not claim a general
+finite-root enumeration API or prove that every root of another model is found.
 
 ## 14. Symbolic Output
 
@@ -1317,6 +1780,38 @@ generic_ids = findall(t -> t.feasible && t.full_dimensional, slice_types)
 # Each condition uses one common choice of all fixed parameters for the path.
 get_polyhedron(paths, first(feasible_ids))
 ```
+
+For a prescribed common fixed-parameter vector, check every path condition at
+that same vector:
+
+```julia
+qK_symbol(paths) # [:qE,:K], in this order for the minimal binding model
+fixed_log = [0.0,-1.0] # qE=1, K=0.1 throughout the input scan
+matching_path_ids = filter(collect(eachindex(slice_types))) do id
+    C, C0, nullity = get_C_C0_nullity(paths,id)
+    condition_contains(C,C0,nullity,fixed_log;tol=1e-8)
+end
+```
+
+Several closed path supports can match on a boundary. A feasible candidate
+elsewhere in parameter space need not occur at this prescribed fixed vector.
+
+For several output species, call the paths-object overload explicitly:
+
+```julia
+RO = get_RO_paths(paths, feasible_ids;
+    observe_x=[:S,:C], keep_singular=true, deduplicate=false)
+id = first(feasible_ids)
+step_ids = get_path(paths,id;return_idx=true)
+size(first(RO)) # (length(step_ids),2), columns [S,C]
+show_expression_path(paths,id;log_space=false)
+```
+
+The return is a vector with one matrix per selected path. Rows are successive
+regimes in that path and columns follow `observe_x`. With one scalar
+`observe_x=:C`, each path instead returns a vector. The
+[runnable SIMO example](examples/binding_simo.jl) also compares a finite binding
+sweep with these path summaries.
 
 A nonempty condition is a closed existence set. A lower-dimensional condition
 represents a boundary degeneration. `full_dimensional` checks finite base-space
@@ -1469,6 +1964,15 @@ This means the model does not satisfy the structural condition required by the
 free-energy solver.  The package defaults to `:homotopy`, or redirects
 `method=:free_energy` to `:homotopy`.  This is not an error.
 
+### `qK2x` reports a failed or unconverged solve
+
+Finite numerical methods reject nonfinite or excessive full log-coordinate
+residuals. Check the input coordinate mode, positivity of linear inputs,
+initial guess, and solver budget. Increase `maxiters` or choose another
+numerical method when appropriate, then verify `qK2x_residual` on the returned
+solution. Turning off warnings does not authorize returning an unconverged
+iterate. The asymptotic `:regime` predictor remains a separate approximation.
+
 ### `draw_graph` says optional visualization packages are required
 
 Confirm that the current environment can load:
@@ -1529,17 +2033,18 @@ get_C_C0_nullity_qK(rgm)
 
 ### Regime assignment is not unique
 
-The point may lie on a boundary, or the tolerance may be too strict.  Try:
+The point may lie on several closed supports. A `qK` classifier with several
+surviving regular candidates raises an ambiguity error. For concrete points,
+include coefficient offsets with `asymptotic_only=false`. A numerical tolerance
+can handle rounding near a facet:
 
 ```julia
 assign_regime_qK_index(model, logqK; input=:log, eps=1e-8)
 ```
 
-or use coefficient-aware numerical conditions:
-
-```julia
-assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
-```
+It does not make physical membership unique. Use the all-closures
+`condition_contains` recipe in [Section 6](#6-assigning-points-to-regimes) when
+boundary memberships are part of the result.
 
 ### BNC regimes silently exclude infeasible points
 
@@ -1558,12 +2063,13 @@ using BindingAndCatalysis
 
 model = Bnc(
     N = [1 1 -1],
+    L = [1 0 1; 0 1 1],
     x_sym = [:S, :E, :C],
     q_sym = [:qS, :qE],
     K_sym = [:K],
 )
 
-logqK = [0.0, 0.0, -1.0]
+logqK = [0.0, -1.0, -1.0]
 logx = qK2x(model, logqK; input=:log, output=:log)
 
 idx = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
@@ -1869,3 +2375,57 @@ current geometry and evaluates its filter then. Fetch fresh snapshots with
 returned geometry and measure results retain their `analysis_version`.
 Changing the source model definition invalidates its analysis objects; rebuild
 them with `analyze_regimes`.
+
+## 20. Fiber Geometry
+
+General linear variation geometry is available independently of path
+enumeration. Let the ambient vector be the model's logarithmic parameter
+vector. A variation basis has shape `(ambient_dimension,fiber_dimension)` and
+must have full column rank. `VariationSubspace` stores it; `FiberChart` adds
+a quotient map and section; `FiberProblem` attaches the model and parameter
+chart; `fiber_at` selects an affine fiber by a base point.
+
+```julia
+# Three ambient coordinates [logqS,logqE,logK]; vary qS and qE, hold K fixed.
+chart = FiberChart(3,[1,2])
+problem = FiberProblem(binding,chart;parameter_chart=:qK)
+ambient_dimension(problem), fiber_dimension(problem), base_dimension(problem)
+# (3,2,1)
+fiber = fiber_at(problem,[-1.0]) # fixes logK=-1
+fiber.offset                  # [0,0,-1], a representative of this fiber
+point = fiber.offset + chart.variation.basis*[0.0,-1.0]
+# [0,-1,-1], a full logqK point on the fiber
+
+# A general linear direction, changing logqS and logqE together:
+variation = VariationSubspace(reshape([1.0,1.0,0.0],3,1))
+linear_problem = FiberProblem(binding,variation;parameter_chart=:qK)
+```
+
+For `FiberChart(m,indices)`, base coordinates follow the nonscanned ambient
+axes in their original order. A chart made from a general basis uses an
+orthonormal complement by default; its base coordinates are linear combinations,
+not automatically named physical parameters. An explicit chart accepts
+`FiberChart(variation,quotient_map,section)`, with
+`quotient_map*basis=0` and `quotient_map*section=I`.
+
+These objects represent general geometry. The current automated slice/path
+enumeration remains the one-dimensional coordinate-aligned binding `:qK`
+workflow exposed by `SIMOPaths`. Constructing a two-dimensional fiber does not
+enumerate its planar regime complex; constructing a tilted direction does not
+enable a general tilted-path solver.
+
+For an existing paths object:
+
+```julia
+problem = get_fiber_problem(paths)
+labels = get_slice_types(paths) # OrderedRegimePath records; .regimes is a tuple
+supports = get_conditional_slice_types(paths)
+```
+
+Each `ConditionalSliceType` stores `.slice_type`, `.condition`, `.feasible`,
+`.condition_dimension`, and `.full_dimensional`. The condition is a closed
+existence support in the base, and can overlap other supports. It is not an
+exact chamber decomposition or a chamber-adjacency graph.
+Run [fiber_geometry.jl](examples/fiber_geometry.jl) for a complete geometry
+example; see the [design note](fiber_chamber_design.md) for planned enumeration
+extensions.

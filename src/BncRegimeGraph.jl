@@ -48,13 +48,28 @@ function _xk_to_qKk_edge(c_xk::SparseVector, c0_xk, bind_rgm::BindRegime)
 end
 
 function _xk_to_wKk_edge(c_xk::SparseVector, c0_xk, rgm::BncRegime)
+    nlt = get_nullity(rgm)
+    nlt <= 1 || return nothing
     H, H0 = get_affine_wKk2x(rgm)
     c_x, c_k = _split_xk(c_xk, size(H, 1))
+    if nlt == 1
+        # The facet must cut the free species fiber. A parallel facet can
+        # require multiple parameter equations, which one edge slot cannot hold.
+        H_inner, _ = get_affine_wKk̃2x(rgm)
+        inner_normal = _sparse_rational_vec(transpose(H_inner) * c_x)
+        dropzeros!(inner_normal)
+        isempty(inner_normal.nzind) && return nothing
+    end
     c_wK = _sparse_rational_vec(transpose(c_x) * H)
     k_offset = length(c_wK) - length(c_k)
-    c_wKk = c_wK + sparsevec(c_k.nzind .+ k_offset, c_k.nzval, length(c_wK))
-    c0_wK = c0_xk + _sparse_dot(c_x, H0)
-    return c_wKk, c0_wK
+    direct_normal = nlt == 0 ?
+        sparsevec(c_k.nzind .+ k_offset, c_k.nzval, length(c_wK)) : nothing
+    coefficients = _affine_facet_coefficients(
+        nlt, c_wK, _sparse_dot(c_x, H0); direct_normal, direct_offset=c0_xk
+    )
+    # A physical parameter chart can also collapse a compatibility residual.
+    isempty(first(coefficients).nzind) && return nothing
+    return coefficients
 end
 
 function _add_bnc_edge_pair!(neighbors, from::Int, to::Int, i::Int)
@@ -123,13 +138,7 @@ function _copy_binding_edge!(
         _add_space_halfspace_pair!(hp_qKk, e, e_rev, 2, c_qKk, c0_qK, 1)
     end
 
-    if get_nullity(r_from) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(c_xk, c0_xk, r_from)
-        _add_space_halfspace_pair!(hp_wKk, e, e_rev, 3, c_wKk, c0_wKk, 1)
-    elseif get_nullity(r_to) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(-c_xk, -c0_xk, r_to)
-        _add_space_halfspace_pair!(hp_wKk, e_rev, e, 3, c_wKk, c0_wKk, 1)
-    end
+    _try_add_wKk_edge_from_xk!(hp_wKk, e, e_rev, c_xk, c0_xk, r_from, r_to)
     return nothing
 end
 
@@ -162,13 +171,7 @@ function _copy_catalysis_edge!(
         _add_space_halfspace_pair!(hp_qKk, e, e_rev, 2, c_qKk, c0_qKk, 1)
     end
 
-    if get_nullity(r_from) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(c_xk, c0_xk, r_from)
-        _add_space_halfspace_pair!(hp_wKk, e, e_rev, 3, c_wKk, c0_wKk, 1)
-    elseif get_nullity(r_to) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(-c_xk, -c0_xk, r_to)
-        _add_space_halfspace_pair!(hp_wKk, e_rev, e, 3, c_wKk, c0_wKk, 1)
-    end
+    _try_add_wKk_edge_from_xk!(hp_wKk, e, e_rev, c_xk, c0_xk, r_from, r_to)
     return nothing
 end
 
@@ -233,53 +236,71 @@ function _try_add_wKk_edge_from_xk!(
     r_from::BncRegime,
     r_to::BncRegime,
 )
-    if get_nullity(r_from) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(c_xk, c0_xk, r_from)
-        return _add_space_halfspace_pair!(hp_wKk, e, e_rev, 3, c_wKk, c0_wKk, 1)
-    elseif get_nullity(r_to) <= 1
-        c_wKk, c0_wKk = _xk_to_wKk_edge(-c_xk, -c0_xk, r_to)
-        return _add_space_halfspace_pair!(hp_wKk, e_rev, e, 3, c_wKk, c0_wKk, 1)
+    # A regular endpoint supplies an actual inverse and a reliable halfspace
+    # orientation. Only use a singular compatibility contraction as a fallback.
+    for nlt in (0, 1)
+        for (source, target, regime, sign) in (
+            (e, e_rev, r_from, 1), (e_rev, e, r_to, -1)
+        )
+            get_nullity(regime) == nlt || continue
+            coefficients = _xk_to_wKk_edge(sign * c_xk, sign * c0_xk, regime)
+            isnothing(coefficients) && continue
+            c_wKk, c0_wKk = coefficients
+            return _add_space_halfspace_pair!(
+                hp_wKk, source, target, 3, c_wKk, c0_wKk, 1
+            )
+        end
     end
     return nothing
 end
 
-function _edge_sign_from_source_polyhedron(poly::Polyhedron, c, c0; tol::Float64=1.0e-8)
+function _matching_affine_row(C, C0, c, c0; tol::Float64=1.0e-8)
     c_dense = Float64.(collect(vec(c)))
     c0_float = Float64(c0)
-    any(abs.(c_dense) .> tol) || return Int8(1)
-
-    C, C0, _ = get_C_C0_nullity(poly)
+    isempty(c_dense) && return nothing
+    pivot = argmax(abs.(c_dense))
+    iszero(c_dense[pivot]) && return nothing
+    best = nothing
+    best_error = Inf
     for row in axes(C, 1)
         a = Float64.(collect(vec(C[row, :])))
-        scale = nothing
-        is_parallel = true
-        for idx in eachindex(c_dense)
-            ci = c_dense[idx]
-            ai = a[idx]
-            if abs(ci) > tol
-                ratio = ai / ci
-                if isnothing(scale)
-                    scale = ratio
-                elseif abs(ratio - scale) > tol * max(1, abs(scale))
-                    is_parallel = false
-                    break
-                end
-            elseif abs(ai) > tol
-                is_parallel = false
-                break
-            end
-        end
-        (is_parallel && !isnothing(scale) && abs(scale) > tol) || continue
-
+        scale = a[pivot] / c_dense[pivot]
+        iszero(scale) && continue
         b = Float64(C0[row])
-        if abs(b - scale * c0_float) <= tol * max(1, abs(b), abs(scale * c0_float))
-            return scale > 0 ? Int8(-1) : Int8(1)
+        normal_scale = max(norm(a, Inf), abs(scale) * norm(c_dense, Inf))
+        normal_error = norm(a - scale * c_dense, Inf) / normal_scale
+        offset_error = abs(b - scale * c0_float) /
+            max(normal_scale, abs(b), abs(scale * c0_float))
+        error = max(normal_error, offset_error)
+        if error <= tol && error < best_error
+            best, best_error = (row, scale), error
         end
     end
+    return best
+end
 
+function _edge_sign_from_source_polyhedron(poly::Polyhedron, c, c0; tol::Float64=1.0e-8)
+    C, C0, _ = get_C_C0_nullity(poly)
+    match = _matching_affine_row(C, C0, c, c0; tol)
+    if !isnothing(match)
+        _, scale = match
+        return scale > 0 ? Int8(-1) : Int8(1)
+    end
+    c_dense = Float64.(collect(vec(c)))
+    any(abs.(c_dense) .> tol) || return Int8(1)
     point = get_one_inner_point(poly; rand_line=false, rand_ray=false)
-    val = dot(c_dense, Float64.(point)) + c0_float
+    val = dot(c_dense, Float64.(point)) + Float64(c0)
     return val > tol ? Int8(-1) : Int8(1)
+end
+
+function _original_xk_bnc_interface(rgm::BncRegime, c, c0)
+    # CDD identifies the supporting plane numerically. Reuse its original
+    # source row so exact log offsets are not replaced by rationalized floats.
+    C, C0 = get_C_C0_xk(rgm; remove_h_redundancy=false)
+    match = _matching_affine_row(C, C0, c, c0)
+    isnothing(match) && return nothing
+    row, _ = match
+    return _sparse_rational_vec(C[row, :]), C0[row]
 end
 
 function _try_add_reduced_xk_bnc_edge!(
@@ -299,7 +320,15 @@ function _try_add_reduced_xk_bnc_edge!(
     interface = _poly_interface_from_intersection(ins)
     isnothing(interface) && return false
     c_xk_raw, c0_xk_raw = interface
-    edge_sign = _edge_sign_from_source_polyhedron(poly_by_idx[from], c_xk_raw, c0_xk_raw)
+    original = _original_xk_bnc_interface(rgms[from], c_xk_raw, c0_xk_raw)
+    if isnothing(original)
+        edge_sign = _edge_sign_from_source_polyhedron(poly_by_idx[from], c_xk_raw, c0_xk_raw)
+    else
+        c_xk_raw, c0_xk_raw = original
+        # Original source inequalities are >= 0, so the forward edge uses
+        # their negative side. No floating-point rescaling of exact logs.
+        edge_sign = Int8(-1)
+    end
 
     e, e_rev = _add_bnc_edge_pair!(neighbors, from, to, 0)
     hid = _add_space_halfspace_pair!(hp_xk, e, e_rev, 1, c_xk_raw, c0_xk_raw, edge_sign)

@@ -45,7 +45,9 @@ end
     @test BindingAndCatalysis._default_method(model) === :homotopy
     @test BindingAndCatalysis._resolve_qK2x_method(model, :free_energy) === :homotopy
 
-    logqK = [0.0, 0.0]
+    # q = x1+x2 and K = x1 require q>K for a finite positive solution.
+    # The former q=K=1 example was on the x2=0 boundary.
+    logqK = [log10(3.0), 0.0]
     logx_default = qK2x(model, logqK; input=:log, output=:log)
     logx_explicit = qK2x(model, logqK; input=:log, output=:log, method=:free_energy)
     @test isapprox(logx_default, logx_explicit; atol=1e-8, rtol=1e-8)
@@ -70,6 +72,80 @@ end
     residual = qK2x_residual(model, logx, logqK; input=:log)
 
     @test norm(residual, Inf) <= 1e-12
+end
+
+@testset "qK2x Rejects Unconverged Finite Results" begin
+    model = minimal_model()
+    exact_logx = zeros(model.n)
+    exact_logqK = x2qK(model, exact_logx; input=:log, output=:log)
+    different_logqK = x2qK(model, [-1.0, -2.0, -3.0]; input=:log, output=:log)
+
+    for method in (:nlsolve, :free_energy, :newton_nullspace)
+        # A zero iteration budget still accepts an already-converged initial state.
+        result = @test_logs qK2x(
+            model, exact_logqK; input=:log, output=:log, method,
+            startlogx=copy(exact_logx), robust_start=false, maxiters=0,
+            warn_on_maxiters=true, reltol=1e-12, abstol=1e-12,
+        )
+        @test isapprox(result, exact_logx; atol=1e-12, rtol=0)
+
+        # Silencing a warning cannot turn an unsolved mapping into a result.
+        @test_logs @test_throws ErrorException qK2x(
+            model, different_logqK; input=:log, output=:log, method,
+            startlogx=copy(exact_logx), robust_start=false, maxiters=0,
+            warn_on_maxiters=false, reltol=1e-12, abstol=1e-12,
+        )
+        @test_logs (:warn, r"did not converge") @test_throws ErrorException qK2x(
+            model, different_logqK; input=:log, output=:log, method,
+            startlogx=copy(exact_logx), robust_start=false, maxiters=0,
+            warn_on_maxiters=true, reltol=1e-12, abstol=1e-12,
+        )
+        @test_throws ArgumentError qK2x(
+            model, exact_logqK; input=:log, output=:log, method, maxiters=-1,
+        )
+    end
+
+    # Uniform log scaling is linear for every row of the full log-qK map.
+    # It therefore converges on the final allowed Newton update, which must
+    # be checked before reporting budget exhaustion or emitting a warning.
+    scaled_logx = fill(0.5, model.n)
+    scaled_logqK = x2qK(model, scaled_logx; input=:log, output=:log)
+    final_step = @test_logs qK2x(
+        model, scaled_logqK; input=:log, output=:log, method=:nlsolve,
+        startlogx=copy(exact_logx), damping=false, maxiters=1,
+        warn_on_maxiters=true, reltol=1e-12, abstol=1e-12,
+    )
+    @test isapprox(final_step, scaled_logx; atol=1e-12, rtol=0)
+    @test norm(qK2x_residual(model, final_step, scaled_logqK; input=:log), Inf) <= 1e-12
+
+    # Robust nullspace fallback must preserve warning control and fail if the
+    # fallback also receives a zero budget and a non-solution initial state.
+    @test_logs @test_throws ErrorException qK2x(
+        model, different_logqK; input=:log, output=:log, method=:newton_nullspace,
+        startlogx=copy(exact_logx), robust_start=true, maxiters=0,
+        warn_on_maxiters=false, reltol=1e-12, abstol=1e-12,
+    )
+
+    # A successful ODE retcode alone cannot validate an inconsistent start.
+    # With no parameter change and no projection the wrong state remains wrong.
+    @test_throws ErrorException qK2x(
+        model, exact_logqK; input=:log, output=:log, method=:homotopy,
+        startlogqK=copy(exact_logqK), startlogx=fill(1.0, model.n),
+        ensure_manifold=false,
+    )
+    @test_throws ErrorException qK2x(
+        model, different_logqK; input=:log, output=:log, method=:homotopy,
+        startlogqK=copy(exact_logqK), startlogx=copy(exact_logx),
+        maxiters=0, ensure_manifold=false,
+    )
+
+    # Asymptotic regime formulas intentionally do not satisfy the finite sum
+    # equations exactly and remain available through their explicit methods.
+    weak_binding = [-2.0, -2.0, 0.0]
+    approximation = qK2x(model, weak_binding; input=:log, output=:log, method=:regime)
+    @test all(isfinite, approximation)
+    @test norm(qK2x_residual(model, approximation, weak_binding; input=:log), Inf) > 1e-6
+    @test qK2x(model, weak_binding; input=:log, output=:log, use_vtx=true) == approximation
 end
 
 @testset "Export Hygiene" begin

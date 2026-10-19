@@ -72,6 +72,39 @@ end
 # qK2x solver dispatch
 #========================================================================================#
 
+# All finite numerical qK -> x routes share the same residual postcondition.
+# Regime maps are asymptotic approximations and deliberately bypass it.
+function _qK2x_target_tolerance(logqK, reltol, abstol)
+    all(isfinite, logqK) || throw(ArgumentError("log qK must contain only finite values."))
+    relative, absolute = Float64(reltol), Float64(abstol)
+    all(isfinite, (relative, absolute)) && relative >= 0 && absolute >= 0 &&
+        (relative > 0 || absolute > 0) || throw(ArgumentError(
+            "qK2x tolerances must be finite and nonnegative, with at least one positive.",
+        ))
+    tolerance = max(absolute, relative * max(1.0, norm(logqK, Inf)))
+    isfinite(tolerance) || throw(ArgumentError("qK2x residual tolerance overflowed."))
+    return tolerance
+end
+
+function _qK2x_residual_norm(model::Bnc, logx, logqK)
+    all(isfinite, logx) || return Inf
+    residual = qK2x_residual(model, logx, logqK; input=:log)
+    return all(isfinite, residual) ? norm(residual, Inf) : Inf
+end
+
+function _checked_qK2x_result(
+    model::Bnc, logx, logqK; method, reltol, abstol,
+    warn_on_failure::Bool=false, maxiters=nothing,
+)
+    tolerance = _qK2x_target_tolerance(logqK, reltol, abstol)
+    residual = _qK2x_residual_norm(model, logx, logqK)
+    isfinite(residual) && residual <= tolerance && return Vector{Float64}(logx)
+    budget = isnothing(maxiters) ? "" : " after maxiters=$maxiters"
+    message = "qK2x method=$method did not converge$budget: maximum log residual $residual exceeds tolerance $tolerance."
+    warn_on_failure && @warn message
+    throw(ErrorException(message))
+end
+
 """
     qK2x(bnc::Bnc, qK; input=:linear, output=:linear,
         startlogx=nothing, startlogqK=nothing, use_vtx=false, method=nothing,
@@ -96,7 +129,13 @@ Map from totals/binding constants (`qK`) to species concentrations `x`.
     chooses `:free_energy` only when the conservation and reaction matrices are
     orthogonal; otherwise it chooses `:homotopy`.
   - `reltol`, `abstol`: Solver tolerances.
-  - `kwargs...`: Passed through to the solver.
+  - `kwargs...`: Passed through to the solver. Newton methods accept
+    `maxiters` and `warn_on_maxiters`; warnings never permit an unconverged result.
+
+Finite numerical methods verify the complete log-parameter residual before
+returning. Failure raises `ErrorException`. The tolerance is
+`max(abstol, reltol * max(1, norm(logqK, Inf)))`. The asymptotic `:regime`
+method and `use_vtx=true` are approximations and do not make this guarantee.
 
 # Returns
 
@@ -144,6 +183,7 @@ function qK2x(
             abstol=abstol,
             kwargs...,
         )
+        isempty(sol.u) && throw(ErrorException("qK2x homotopy saved no endpoint state."))
         sol.u[end]
     elseif method === :free_energy
         _logqK2logx_free_energy(
@@ -171,6 +211,11 @@ function qK2x(
         throw(ArgumentError("unsupported qK2x method: $method"))
     end
 
+    if !(use_vtx || method === :regime)
+        logx = _checked_qK2x_result(
+            Bnc, logx, endlogqK; method, reltol, abstol,
+        )
+    end
     logx = output === :log ? logx : exp10.(logx)
     return logx
 end
@@ -214,8 +259,10 @@ function _logqK2logx_nlsolve(
     abstol=1e-10,
     maxiters::Integer=80,
     damping::Bool=true,
+    warn_on_maxiters::Bool=true,
     kwargs...,
 )::Vector{<:Real}
+    maxiters >= 0 || throw(ArgumentError("maxiters must be nonnegative."))
     n = Bnc.n
     d = Bnc.d
     helper = _integration_helper!(Bnc)
@@ -233,7 +280,7 @@ function _logqK2logx_nlsolve(
     q_M_view = @view q[helper._LN_top_rows]
     M_top = @view J.nzval[helper._LN_top_idx]
     L_nzval = copy(helper._LN_sparse.nzval[helper._LN_top_idx])
-    target_tol = max(abstol, reltol * max(1.0, norm(logqK, Inf)))
+    target_tol = _qK2x_target_tolerance(logqK, reltol, abstol)
     prev_norm = Inf
 
     for _ in 1:maxiters
@@ -269,8 +316,10 @@ function _logqK2logx_nlsolve(
         end
     end
 
-    @warn "Full-space qK2x Newton iteration reached maxiters=$maxiters"
-    return u
+    return _checked_qK2x_result(
+        Bnc, u, logqK; method=:nlsolve, reltol, abstol,
+        warn_on_failure=warn_on_maxiters, maxiters,
+    )
 end
 
 function _logqK2logx_regime(Bnc::Bnc, logqK::AbstractArray{<:Real, 1})::Vector{Float64}
@@ -315,6 +364,7 @@ function _logqK2logx_free_energy(
     warn_on_maxiters::Bool=true,
     kwargs...,
 )::Vector{Float64}
+    maxiters >= 0 || throw(ArgumentError("maxiters must be nonnegative."))
     d = Bnc.d
     logqK = Float64.(logqK)
     logq = @view logqK[1:d]
@@ -340,7 +390,7 @@ function _logqK2logx_free_energy(
     x = Vector{Float64}(undef, Bnc.n)
     logx = Vector{Float64}(undef, Bnc.n)
     J = Matrix{Float64}(undef, d, d)
-    target_tol = max(abstol, reltol * max(1.0, norm(logqK, Inf)))
+    target_tol = _qK2x_target_tolerance(logqK, reltol, abstol)
     prev_norm = Inf
 
     for _ in 1:maxiters
@@ -384,8 +434,10 @@ function _logqK2logx_free_energy(
         end
     end
 
-    warn_on_maxiters && @warn "Free-energy qK2x Newton iteration reached maxiters=$maxiters"
-    return Vector{Float64}(transpose(L) * λ .- G)
+    return _checked_qK2x_result(
+        Bnc, transpose(L) * λ .- G, logqK; method=:free_energy, reltol, abstol,
+        warn_on_failure=warn_on_maxiters, maxiters,
+    )
 end
 
 function _logqK2logx_nullspace_newton(
@@ -397,8 +449,10 @@ function _logqK2logx_nullspace_newton(
     maxiters::Integer=80,
     damping::Bool=true,
     robust_start::Bool=true,
+    warn_on_maxiters::Bool=true,
     kwargs...,
 )::Vector{Float64}
+    maxiters >= 0 || throw(ArgumentError("maxiters must be nonnegative."))
     d = Bnc.d
     r = Bnc.r
     logqK = Float64.(logqK)
@@ -420,7 +474,7 @@ function _logqK2logx_nullspace_newton(
 
     F = Vector{Float64}(undef, r)
     J = Matrix{Float64}(undef, r, r)
-    target_tol = max(abstol, reltol * max(1.0, norm(logK, Inf)))
+    target_tol = _qK2x_target_tolerance(logqK, reltol, abstol)
     prev_norm = Inf
 
     for _ in 1:maxiters
@@ -438,6 +492,8 @@ function _logqK2logx_nullspace_newton(
                 reltol=reltol,
                 abstol=abstol,
                 maxiters=maxiters,
+                damping=damping,
+                warn_on_maxiters=warn_on_maxiters,
             )
         end
         F .= N * log10.(x) .- logK
@@ -470,8 +526,11 @@ function _logqK2logx_nullspace_newton(
     end
 
     x = x0 .+ B * m
+    valid_x = all(isfinite, x) && all(>(0), x)
+    candidate = valid_x ? log10.(x) : fill(NaN, Bnc.n)
+    _qK2x_residual_norm(Bnc, candidate, logqK) <= target_tol && return candidate
     if robust_start
-        start = all(x .> 0) ? log10.(x) : logx_start
+        start = valid_x ? candidate : logx_start
         return _logqK2logx_free_energy(
             Bnc,
             logqK;
@@ -479,11 +538,14 @@ function _logqK2logx_nullspace_newton(
             reltol=reltol,
             abstol=abstol,
             maxiters=maxiters,
-            warn_on_maxiters=false,
+            damping=damping,
+            warn_on_maxiters=warn_on_maxiters,
         )
     end
-    @warn "Nullspace qK2x Newton iteration reached maxiters=$maxiters"
-    return log10.(x)
+    return _checked_qK2x_result(
+        Bnc, candidate, logqK; method=:newton_nullspace, reltol, abstol,
+        warn_on_failure=warn_on_maxiters, maxiters,
+    )
 end
 
 # function benchmark_qK2x_methods(
@@ -760,6 +822,9 @@ function _logx_traj_with_logqK_change(
             kwargs...,
         )
     end
+    ODE.successful_retcode(sol) || throw(ErrorException(
+        "qK2x homotopy integration failed with retcode=$(sol.retcode).",
+    ))
     return sol
 end
 

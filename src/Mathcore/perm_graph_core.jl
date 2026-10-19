@@ -310,14 +310,40 @@ function _fulfill_regimes_graph!(vtx_graph::RegimeGraph)
     return nothing
 end
 
+"""
+Combine a contracted inverse/adjugate with the direct terms of a source facet.
+For nullity one, the contraction is a compatibility residual, not an inverse:
+the explicit facet terms vanish with det(M). See docs/affine_edge_projection.md.
+The caller owns `contracted_normal`; its explicit zeros are removed in place.
+"""
+function _affine_facet_coefficients(
+    nlt::Integer,
+    contracted_normal::SparseVector,
+    contracted_bias;
+    direct_normal=nothing,
+    direct_offset=0,
+)
+    if nlt == 0
+        normal = isnothing(direct_normal) ? contracted_normal :
+            contracted_normal + direct_normal
+        bias = contracted_bias + direct_offset
+    elseif nlt == 1
+        normal, bias = contracted_normal, contracted_bias
+    else
+        throw(ArgumentError("affine facet contraction requires nullity zero or one."))
+    end
+    dropzeros!(normal)
+    return normal, bias
+end
+
 @inline function _calc_dir(
     nlt::Int,
     H::SparseMatrixCSC{<:Real, Int},
     H0::AbstractVector{<:Real},
     c_c0::Hyperplane_perm,
 )
-    c_qK = c_c0 * H
-    c0_qK = nlt == 0 ? c_c0 * H0 : mul(c_c0, H0; with_c0=false)
-    dropzeros!(c_qK)
-    return c_qK, c0_qK
+    return _affine_facet_coefficients(
+        nlt, c_c0 * H, mul(c_c0, H0; with_c0=false);
+        direct_offset=c_c0.c0,
+    )
 end

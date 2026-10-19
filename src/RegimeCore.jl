@@ -572,7 +572,8 @@ function _get_filter(;
     feasible::Union{Bool, Nothing}=nothing,
     add_filter::Union{Function, Nothing}=nothing,
 )
-    judge_asymptotic(x) = isnothing(asymptotic) || is_asymptotic(x) == asymptotic
+    judge_asymptotic(x) = isnothing(asymptotic) ||
+        (x isa BncRegime ? _is_asymptotic(x) : is_asymptotic(x)) == asymptotic
     function judge_nullity(x)
         if !isnothing(nullity)
             if nullity isa Integer
@@ -1155,12 +1156,18 @@ function get_affine_wKk2xk(rgm::BncRegime)
     end
 end
 
+"""
+    get_affine_wKk2v(rgm::BncRegime) -> (H_v, H0_v)
+
+Compose the regime's `wKk -> xk` data with the physical `xk -> v` flux map.
+Columns follow `wKk_symbol(model)` and rows follow `v_symbol(model)`.
+For a regular regime, `logv = H_v * logwKk + H0_v` is its dominance
+approximation. At nullity one, the composition inherits cached compatibility/
+directional data and must not be interpreted as a finite flux solution.
+"""
 get_affine_wKk2v(rgm::BncRegime) =
     let
-        H, H0 = get_affine_wKk2x(rgm)
-        n_k = get_catalysis_network(rgm).n_k
-        H_cat = blockdiag(H, spdiagm(0 => ones(Int, n_k)))
-        H0_cat = vcat(H0, zeros(eltype(H0), n_k))
+        H_cat, H0_cat = get_affine_wKk2xk(rgm)
         z, z0 = get_affine_xk2v(get_catalysis_regime(rgm))
         H_v = z * H_cat
         H0_v = z * H0_cat + z0

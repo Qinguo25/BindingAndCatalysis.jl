@@ -107,7 +107,7 @@ instability throughout the regime or at every parameter point. The pure
 `BindRegime` result `true` is a binding-only compatibility convention and says
 nothing about attached catalysis. The names `judge_stability!`,
 `stability_code`, and the regime filter `stable=` remain and refer to this
-D-stability certificate; `BncControl.stable` and finite steady-state root
+D-stability certificate; `BncLinearControlModel.stable` and finite steady-state root
 stability labels retain their separate meanings.
 
 Use `recompute=true` and call `stability_code(...)` when a numeric code is

@@ -237,8 +237,20 @@ $$
 
 A Binding-Catalysis fixed-point regime is determined by both a binding chart
 and a catalysis chart. Regular Bnc regimes produce `log(w,K,k) -> log x`, and
-then an expression for `q_cat`. Singular and high-nullity Bnc regimes retain
-consistency conditions and any computable local data.
+then expressions for `q_cat` and `v`. Singular and high-nullity Bnc regimes
+retain consistency conditions and any computable local data.
+
+`get_affine_wKk2v` composes `get_affine_wKk2xk` with
+`get_affine_xk2v(get_catalysis_regime(rgm))`, reusing the existing species-map
+cache rather than storing another map. If these maps return `(A,a)` and
+`(Z,z)`, the flux map is `(Z*A,Z*a+z)`. With $n_x$ species, $n_k$ independent
+rates, $n_v$ fluxes, and $n_p$ external `wKk` parameters, the two factors have
+shapes $(n_x+n_k)\times n_p$ and $n_v\times(n_x+n_k)$; the result has shape
+$n_v\times n_p$. The existing rate coordinates are selected as rows of `A`,
+so composition also handles shared rates and nonzero `F0` without adding
+parameter columns. This is a finite flux prediction only for regular BNC
+regimes. A nullity-one species map supplies compatibility/directional data
+rather than a finite solution for species or fluxes.
 
 D-stability is classified from `H_bd` with `judge_dstable`:
 
@@ -674,12 +686,33 @@ Callers use Symbol chart names rather than fixed integer slots.
 Chart availability is edge-local: `(0, 0)` in an edge's chart slot means that
 no valid interface representation exists in that chart. For Bnc graphs, xk is
 the authoritative adjacency. A qKk interface can be absent because the
-underlying binding map is singular or lacks a qK interface, and a wKk
-interface can be absent when neither endpoint has nullity at most one.
+underlying binding map is singular or lacks a qK interface. For a wKk
+interface, a regular endpoint is preferred. A nullity-one endpoint is used
+only when the source facet is transverse to its free species direction and
+the physical parameter normal is nonzero. Parallel, higher-nullity, and
+zero-normal cases keep their native xk edge without a wKk hyperplane slot.
 Although Bnc `neighbors` are built from xk adjacency, the generic
 `get_neighbor_graph(grh)` prefers qKk for a Bnc graph and therefore omits
 xk-only edges. Use `get_neighbor_graph_xk(grh)` for the complete stored Bnc
 adjacency.
+
+Parameter interfaces use ordinary affine substitution only for regular
+regimes. At nullity one, `H, H0` contain oriented adjugate data: contracting
+with a facet transverse to the free species direction recovers the
+compatibility support, without adding the source intercept or explicit rate
+term again. A facet parallel to that direction requires additional affine
+elimination and may have no single-hyperplane chart representation. The
+[affine-interface derivation](docs/affine_edge_projection.md) gives the
+regular, singular, and adjacent-row-update formulas and separates support
+from parameter-crossing orientation.
+
+The binding and BNC branches share `_affine_facet_coefficients`: regular
+contractions include the explicit parameter coefficients and intercept,
+whereas nullity-one contractions keep only the adjugate compatibility data.
+The BNC conversion validates transversality using `H_inner` before the
+physical parameter map. It does not run general affine elimination for
+parallel or higher-codimension images. A singular-only stored hyperplane is
+a compatibility support, not a guarantee of an oriented parameter crossing.
 
 Relevant files:
 
@@ -698,6 +731,12 @@ a migration error that tells the caller to remove it.
 every call. With a nontrivial catalysis `F/F0` map, it builds feasible xk
 polyhedra and tests all candidate node pairs for codimension-one intersection,
 so that branch contains an explicit quadratic pair loop.
+CDD supplies the discovered interface geometry. Before chart conversion,
+the graph matches that plane to an original source `xk` inequality when
+possible and restores its rational coefficients and original `ExactLogExpr`
+offset. This preserves exact log-term cancellations instead of carrying a
+rationalized floating-point intercept into the affine map. Unmatched
+interfaces retain the numerical plane; discovery itself remains numerical.
 
 ## Compiled Classifiers and Assignment
 
@@ -755,6 +794,16 @@ hold, `:free_energy` requests are redirected to `:homotopy`.
 Solver-specific kwargs should document their forwarding target. SciML-style
 kwargs should use `reltol`, `abstol`, `alg`, and `maxiters`.
 
+The public `qK2x` entry point validates the complete log-qK residual after each
+finite numerical route (`:nlsolve`, `:free_energy`, `:newton_nullspace` /
+`:nullspace`, and `:homotopy`). A result must be finite and satisfy the
+infinity-norm bound `max(abstol, reltol * max(1, norm(logqK, Inf)))`; otherwise
+the call throws rather than returning an unconverged iterate. Newton routes
+also validate the final update, and homotopy rejects unsuccessful ODE return
+codes. `warn_on_maxiters` controls an additional warning only. The
+`method=:regime` / `use_vtx=true` affine predictor is explicitly outside this
+finite-equilibrium postcondition.
+
 ## Catalysis Dynamics Layer
 
 `src/catalysis_dynamics.jl` owns simulation code that depends on the catalysis
@@ -780,6 +829,11 @@ time, and the `maxiters` value used for the solve. This keeps SciML warnings
 visible while giving report scripts a structured way to audit them. A failed
 inner `qK -> x` binding solve always terminates the integration; it is never
 replaced by a zero derivative or reported as a successful plateau.
+
+`simulate_adaptation(...).diagnostics` forwards these same underlying trajectory
+diagnostics. Its separately reconstructed species observations may contain
+`NaN` when a postprocessing binding solve fails; the ODE success flag does not
+certify every value in `logobserve`.
 
 ## Regime Measures and Numerical Backends
 

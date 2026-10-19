@@ -1,3 +1,13 @@
+@testset "R Geometry Keys Retain Equality Row Roles" begin
+    B = BindingAndCatalysis
+    x_equal = get_polyhedron([1.0 0.0; 0.0 1.0], zeros(2), 1)
+    y_equal = get_polyhedron([0.0 1.0; 1.0 0.0], zeros(2), 1)
+    @test B._r_key(x_equal) != B._r_key(y_equal)
+    upper_right = get_polyhedron([1.0 0.0; 0.0 1.0], zeros(2))
+    reordered = get_polyhedron([0.0 1.0; 1.0 0.0], zeros(2))
+    @test B._r_key(upper_right) == B._r_key(reordered)
+end
+
 @testset "Generic Integration Retains The External Denominator" begin
     # In x >= y, the two same-sign sectors each occupy one quarter of D.
     analysis = _toy_regime_analysis([[0.0 1.0], [-1.0 0.0]], [[0.0], [0.0]];

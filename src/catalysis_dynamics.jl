@@ -540,7 +540,8 @@ function simulate_adaptation(
             end
         end
     end
-    return (; t, logqcat, logtI=logtI_vals, logobserve=obs, observe)
+    return (; t, logqcat, logtI=logtI_vals, logobserve=obs, observe,
+        diagnostics=traj.diagnostics)
 end
 
 #--------------------------------------------------------------------------------

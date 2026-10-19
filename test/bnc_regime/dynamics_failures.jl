@@ -42,3 +42,16 @@
         saveat=[0.0, 0.01],
     )
 end
+
+@testset "Adaptation Preserves Integration Diagnostics" begin
+    model = minimal_catalysis_model()
+    trajectory = simulate_adaptation(model;
+        p=zeros(length(wKk_symbol(model))),
+        logtI=t -> 0.0,
+        input_sym=first(wKk_symbol(model)),
+        logqcat0=[0.0], observe=first(q_cat_symbol(model)),
+        tspan=(0.0, 0.01), saveat=[0.0, 0.01])
+    @test hasproperty(trajectory, :diagnostics)
+    @test trajectory.diagnostics.successful
+    @test trajectory.diagnostics.reached_final_time
+end

@@ -81,7 +81,10 @@ function _r_key(poly)
         scale = iszero(scale) ? 1.0 : scale
         Tuple(vcat(Vector(C[i, :]) ./ scale, C0[i] / scale))
     end
-    return (fulldim(poly), nullity, Tuple(sort!(rows)))
+    # Equality and inequality rows have different meanings. Sorting them as
+    # one collection can make distinct partitions share an integration key.
+    return (fulldim(poly), nullity,
+        Tuple(sort!(rows[1:nullity])), Tuple(sort!(rows[nullity+1:end])))
 end
 
 function _r_box_poly(box)

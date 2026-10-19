@@ -136,6 +136,23 @@
     end
 end
 
+@testset "BNC Asymptotic Filtering Uses Both Source Components" begin
+    model = Bnc(; N=[1 1 -1 0; 0 1 1 -1],
+        L=[1 0 1 1; 0 1 1 2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0; 0 1 0 0], q_picked=[1])
+    catalog = get_bnc_regimes(model; feasible=nothing)
+    expected_true = filter(rgm -> all(is_asymptotic(rgm)), catalog)
+    expected_false = filter(rgm -> !all(is_asymptotic(rgm)), catalog)
+    @test !isempty(expected_true)
+    @test !isempty(expected_false)
+    for state in (true, false)
+        expected = state ? expected_true : expected_false
+        actual = get_bnc_regimes(model; feasible=nothing, asymptotic=state)
+        @test get_idx.(actual) == get_idx.(expected)
+        @test get_bnc_indices(model; feasible=nothing, asymptotic=state) == get_idx.(expected)
+    end
+end
+
 @testset "Catalysis Balance Equality Semantics" begin
     model = minimal_catalysis_model()
     catalysis_regimes = get_catalysis_regimes(model)
