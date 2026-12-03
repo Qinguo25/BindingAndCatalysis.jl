@@ -13,7 +13,7 @@ model = Bnc(
 )
 update_catalysis!(model;
     Π=[1 0; 0 1], x_picked=[:C1, :C2],
-    Γ=[1 -1; -1 1], q_picked=[:qP, :qS],
+    Γ=[1 -1; -1 1], q_picked=[:qP, :qS], qcat=[:qP],
     k_sym=[:k1, :k2], v_sym=[:v1, :v2], w_sym=[:qTS],
 )
 @assert q_symbol(model) == [:qP, :qTS, :qE]

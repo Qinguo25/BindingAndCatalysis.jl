@@ -141,7 +141,7 @@ catalytic = Bnc(
 )
 update_catalysis!(catalytic;
     Π=[1 0; 0 1], x_picked=[:C1, :C2],
-    Γ=[1 -1; -1 1], q_picked=[:qP, :qS],
+    Γ=[1 -1; -1 1], q_picked=[:qP, :qS], qcat=[:qP],
     k_sym=[:k1, :k2], v_sym=[:v1, :v2], w_sym=[:qTS],
 )
 q_symbol(catalytic)     # [:qP,:qTS,:qE]
@@ -159,8 +159,9 @@ its rows follow the same flux order. Thus this `Γ` means the two signed
 equations stated above.
 
 The conserved substrate total is $qTS=qS+qP=S+P+C_1+C_2$.
-Only $qP$ remains a dynamic `qcat` coordinate; `w=[qTS,qE]` contains this new
-conservation law and the unaffected enzyme total. `w_sym=[:qTS]` names the new
+Choosing `qcat=[:qP]` makes $qP$ the dynamic coordinate. At fixed $qTS$,
+$qS=qTS-qP$. The vector `w=[qTS,qE]` contains the new conservation law
+and the unaffected enzyme total. `w_sym=[:qTS]` names the new
 law; it does not remove the carried `qE`. Attaching catalysis can reorder and
 replace conservation rows. Read the resulting symbols and equations before
 building numeric vectors. The finite binding domain requires $0<qP<qTS$.

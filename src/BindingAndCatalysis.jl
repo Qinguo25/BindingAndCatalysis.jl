@@ -363,6 +363,7 @@ mutable struct CatalysisData <: AbstractBnc
 
     # Catalysis determining Matrix
     Γ::SparseMatrixCSC{Int, Int} # catalysis change in qK space, each column is a reaction
+    Γ_q_sym::Vector{Num} # original binding total for each stored, nonzero Γ row
     Π::SparseMatrixCSC{Int, Int} # catalysis index and coefficients, rate will be vⱼ=k_oldⱼ∏xᵢ^Π_{j,i}, denote what species catalysis the reaction.
     F::SparseMatrixCSC{Rational{Int}, Int} # affine map from independent log k to old flux log k: log k_old = F log k + F0
     F0::Vector{ExactLogExpr}
@@ -394,7 +395,8 @@ mutable struct CatalysisData <: AbstractBnc
     vertices_graph::Union{Any, Nothing} # legacy field name for the regime graph
 
     function CatalysisData(
-        bn, Γ, Π, k_sym, w_sym=nothing, v_sym=nothing, F=nothing, F0=nothing
+        bn, Γ, Π, k_sym, w_sym=nothing, v_sym=nothing, F=nothing, F0=nothing;
+        q_picked=nothing, qcat=nothing,
     )
         Γ = sparse(Γ)
         Π = sparse(Π)
@@ -434,19 +436,34 @@ mutable struct CatalysisData <: AbstractBnc
         @assert length(k_sym) == nk "k_sym length must match the number of independent rate constants (size(F, 2))."
         @assert length(v_sym) == nv "v_sym length must match the number of fluxes"
         @assert n == bn.n "Π's column number have to meet with the number of species n in the binding network"
-        L_Γ, pivits = left_nullspace_integer(Γ)
-
-        r_v = length(pivits) # Maximum of non-redundant flux, also the number of independent catalysis reactions.
+        row_totals = isnothing(q_picked) ? collect(1:bn.d) :
+                     _catalysis_q_indices(bn, q_picked, :q_picked)
+        length(row_totals) == d_wv || throw(ArgumentError(
+            "Provide one q_picked total per row of Γ; omit q_picked only for a full matrix in q_sym order.",
+        ))
+        isnothing(qcat) && isnothing(q_picked) && throw(ArgumentError(
+            "Specify qcat to select the independent dynamical binding totals.",
+        ))
+        dynamic = isnothing(qcat) ? row_totals : _catalysis_q_indices(bn, qcat, :qcat)
+        active_totals = row_totals[vec(any(!iszero, Γ; dims=2))]
+        all(in(active_totals), dynamic) || throw(ArgumentError("Each qcat total must have a nonzero row in Γ."))
+        ordered_totals = vcat(dynamic, setdiff(active_totals, dynamic))
+        row_order = Int.(indexin(ordered_totals, row_totals))
+        Γ = Γ[row_order, :]
+        L_Γ, pivots = left_nullspace_integer(Γ)
+        r_v = length(pivots)
+        pivots == 1:length(dynamic) || throw(ArgumentError(
+            "Specify qcat as $r_v independent binding totals whose Γ rows span the flux balances.",
+        ))
         a_w = size(L_Γ, 2)
         d_w = bn.d - r_v
-
-        # reorder and fix the binding network
-        no_pivits = setdiff(1:d_wv, pivits)
-        S = Γ[pivits, :]
-        new_ord = vcat(pivits, no_pivits)
-        Γ = Γ[new_ord, :]
-        L_Γ = L_Γ[new_ord, :]
-        fix_bn_catalysis!(bn, new_ord, L_Γ, w_sym)
+        S = Γ[1:r_v, :]
+        isnothing(w_sym) || length(w_sym) == a_w || throw(DimensionMismatch(
+            "w_sym must name the $a_w new conserved combinations of affected totals.",
+        ))
+        Γ_q_sym = bn.q_sym[ordered_totals]
+        new_order = vcat(ordered_totals, setdiff(1:bn.d, active_totals))
+        L_Γ = fix_bn_catalysis!(bn, new_order, L_Γ, w_sym)
 
         # Create sparse matrices
         _S_sparse = sparse(Float64.(S))
@@ -458,6 +475,7 @@ mutable struct CatalysisData <: AbstractBnc
         return new(
             bn,
             Γ,
+            Γ_q_sym,
             Π,
             F,
             F0,

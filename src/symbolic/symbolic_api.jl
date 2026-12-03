@@ -163,10 +163,8 @@ function _catalysis_dynamics(args...; reduced::Bool=false)
         append!(eqs, _d_dt(w_sym(args...)) .~ 0)
     else
         w = w_sym(args...)
-        a_w = cn.a_w
-        q_cat_w = [q_cat_sym(args...); w[1:a_w]]
-        append!(eqs, _d_dt(q_cat_w) .~ (cn.Γ * v))
-        append!(eqs, _d_dt(w[(a_w + 1):end]) .~ 0)
+        append!(eqs, _d_dt(cn.Γ_q_sym) .~ (cn.Γ * v))
+        append!(eqs, _d_dt(w[(cn.a_w + 1):end]) .~ 0)
     end
     return eqs
 end

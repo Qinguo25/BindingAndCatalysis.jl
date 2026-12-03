@@ -31,7 +31,7 @@ catalytic = Bnc(
     x_sym=[:S,:P,:E,:C1,:C2],q_sym=[:qS,:qP,:qE],K_sym=[:K1,:K2])
 update_catalysis!(catalytic;
     Γ=[1 -1;-1 1],Π=[1 0;0 1],x_picked=[:C1,:C2],q_picked=[:qP,:qS],
-    w_sym=[:qTS],k_sym=[:k1,:k2])
+    qcat=[:qP],w_sym=[:qTS],k_sym=[:k1,:k2])
 root_figure, root_axis, root_data = plot_qcat_slice_with_flux(catalytic;
     wKk=[0.0,-1.0,-1.0,-1.0,0.0,0.0],ranges=(-2.0,-0.01),n=64,chart=:x)
 root_axis.xlabel = "log10(qP)"

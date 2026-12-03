@@ -1,3 +1,56 @@
+@testset "Explicit catalytic totals preserve flux signs and user order" begin
+    # Full Γ uses the original q order. The second row has the opposite flux.
+    model = Bnc(; N=[1 1 -1], L=[1 0 1; 0 1 1], q_sym=[:qE, :qS],
+        Γ=[1 -1; -1 1], Π=[1 0 0; 0 1 0], qcat=[:qS], w_sym=[:qTotal])
+    @test q_symbol(model) == [:qS, :qTotal]
+    @test Matrix(model.L) == [0 1 1; 1 1 2]
+    @test Matrix(get_catalysis_network(model).S) == [-1 1]
+
+    # For compressed Γ the row labels, binding indices and chosen order differ.
+    model = sparse_singular_model()
+    original_q, original_L = q_symbol(model), copy(model.L)
+    update_catalysis!(model; Γ=[1 -1 0; -1 1 0; 0 1 -1],
+        Π=Matrix{Int}(I, 3, 6), q_picked=[3, 1, 2], qcat=[2, 1], w_sym=[:qTotal])
+    @test q_cat_symbol(model) == original_q[[2, 1]]
+    @test w_symbol(model) == [:qTotal, original_q[4]]
+    @test model.L == vcat(original_L[[2, 1], :],
+        original_L[[3], :] + original_L[[1], :], original_L[[4], :])
+    @test Matrix(get_catalysis_network(model).S) == [0 1 -1; -1 1 0]
+
+    # The zero row carries q[4] unchanged, exactly as the compressed input did.
+    full = sparse_singular_model()
+    original_symbols = copy(q_sym(full))
+    full_Γ = [-1 1 0; 0 1 -1; 1 -1 0; 0 0 0]
+    update_catalysis!(full; Γ=full_Γ, Π=Matrix{Int}(I, 3, 6),
+        qcat=[2, 1], w_sym=[:qTotal])
+    @test full.L == model.L && q_symbol(full) == q_symbol(model)
+    original_dynamics = show_catalysis_dynamics(full; reduced=false)
+    @test all(isequal.(original_dynamics, show_catalysis_dynamics(model; reduced=false)))
+    @test all(isequal.(getproperty.(original_dynamics, :lhs),
+        BindingAndCatalysis._d_dt(original_symbols[[2, 1, 3, 4]])))
+    @test iszero(BindingAndCatalysis.Num(original_dynamics[4].rhs))
+end
+
+@testset "Catalytic totals must select a basis of labeled Γ rows" begin
+    model = sparse_singular_model()
+    before = (copy(model.L), q_symbol(model), model._definition_revision)
+    Γ = [1 -1 0; -1 1 0; 0 1 -1]
+    Π = Matrix{Int}(I, 3, 6)
+    q_picked = [1, 2, 3]
+    @test_throws ArgumentError update_catalysis!(model; qcat=[1, 3])
+    @test_throws ArgumentError update_catalysis!(model; Γ, Π, qcat=[1, 3])
+    @test_throws ArgumentError update_catalysis!(model; Γ, Π, q_picked=[1, 1, 3], qcat=[1, 3])
+    @test_throws ArgumentError update_catalysis!(model; Γ=vcat(Γ, [0 0 0]), Π, qcat=[1, 4])
+    @test_throws DimensionMismatch update_catalysis!(model; Γ, Π, q_picked, qcat=[1, 3], w_sym=[])
+    # Rows 1 and 2 are dependent. Row 4 is a binding total outside Γ.
+    for qcat in (nothing, [1], [1, 1], [1, 2], [1, 4], [1, 5], [:unknown, :other])
+        @test_throws ArgumentError update_catalysis!(model; Γ, Π, q_picked, qcat)
+    end
+    @test (model.L, q_symbol(model), model._definition_revision) == before
+    @test model.catalysis === nothing
+    @test_throws ArgumentError Bnc(; N=[1 1 -1], Γ=[1 -1; -1 1], Π=[1 0 0; 0 1 0])
+end
+
 @testset "Rejected Catalysis Updates Preserve The Binding Definition" begin
     model = Bnc(; N=[1 1 -1], x_sym=[:E, :S, :C], q_sym=[:qE, :qS], K_sym=[:K])
     before_L, before_q = copy(model.L), copy(model.q_sym)
@@ -37,11 +90,11 @@ end
     )
     L_alias, q_alias, diagnostics_alias = model.L, model.q_sym, model._diagnostics
 
-    # This error occurs inside conservation-basis repair, after the initial
-    # reordering and invalidation. A one-dimensional w block gets two names.
-    @test_throws DimensionMismatch update_catalysis!(
-        model; Γ=[1 -1; -1 1], Π=[1 0 0; 0 1 0], q_picked=[:qS, :qE],
-        w_sym=[:qW1, :qW2],
+    # The one-way balance has no negative flux. Its regime helper fails after
+    # q has been reordered and a new conservation row constructed.
+    @test_throws ArgumentError update_catalysis!(
+        model; Γ=[1 2; -1 -2], Π=[1 0 0; 0 1 0], q_picked=[:qS, :qE],
+        qcat=[:qS], w_sym=[:qW],
     )
     @test model.L === L_alias
     @test model.q_sym === q_alias

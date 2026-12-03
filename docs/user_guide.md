@@ -630,6 +630,7 @@ update_catalysis!(
     Π = Pi,
     x_picked = [:C1, :C2],
     q_picked = [:qP, :qS],
+    qcat = [:qP],
     k_sym = [:k1, :k2],
     w_sym = [:qTS],
 )
@@ -647,8 +648,9 @@ $$
 | --- | --- | --- |
 | `Π` | `nflux × length(x_picked)` | Exponents of picked species; rows follow flux order |
 | `x_picked` | Species selectors in `Π` column order | Omit only when `Π` already has `model.n` columns |
-| `Γ` | `length(q_picked) × nflux` | Positive entries produce the selected total; negative entries consume it |
-| `q_picked` | Changed totals in `Γ` row order | Supply explicitly; when omitted, leading conservation coordinates are used |
+| `Γ` | One row per specified total, one column per flux | Positive entries produce the corresponding total and negative entries consume it |
+| `q_picked` | Totals naming the rows of `Γ` in order | With one row per model total in `q_symbol(model)` order, `qcat` alone suffices |
+| `qcat` | Ordered dynamic totals selected from the rows of `Γ` | Select `rank(Γ)` independent rows. An explicit `q_picked` also selects the dynamic totals if `Γ` has full row rank |
 | `F` | `nflux × nrate` | Independent log rates to per-flux log prefactors; default identity |
 | `F0` | Length `nflux` | Log10 prefactor offsets; default zero |
 | `k_sym` | Length `nrate` | Independent rate names, not necessarily one per flux |
@@ -691,7 +693,7 @@ shared_rate = Bnc(
     x_sym=[:S,:P,:E,:C1,:C2], q_sym=[:qS,:qP,:qE], K_sym=[:K1,:K2],
 )
 update_catalysis!(shared_rate;
-    Γ=Gamma, Π=Pi, x_picked=[:C1,:C2], q_picked=[:qP,:qS],
+    Γ=Gamma, Π=Pi, x_picked=[:C1,:C2], q_picked=[:qP,:qS], qcat=[:qP],
     F=reshape([1,1],2,1), F0=[log10(2),0], k_sym=[:k],
     w_sym=[:qTS],
 )
@@ -2110,7 +2112,7 @@ model = Bnc(
 )
 update_catalysis!(
     model;
-    Γ=[2 1 -1],
+    Γ=[2 1 -1], q_picked=[:qS], qcat=[:qS],
     Π=[1 0 0; 0 1 0; 0 0 1],
     k_sym=[:k1, :k2, :k3],
     v_sym=[:v1, :v2, :v3],

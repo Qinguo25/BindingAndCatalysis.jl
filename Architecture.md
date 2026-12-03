@@ -222,10 +222,11 @@ $$
 \log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
 $$
 
-`update_catalysis!` partitions q variables into:
-
-- `q_cat`: totals participating in slow dynamics;
-- `w`: totals conserved by the slow dynamics.
+`q_picked` names the input rows of `Γ`. With all model totals represented
+in binding-total order, callers can omit `q_picked` and supply only `qcat`.
+`qcat` selects an ordered basis of `rank(Γ)` independent rows, which form
+`S`. An explicit `q_picked` can serve as this basis when `Γ` has full row
+rank. `w` contains the induced conserved combinations and unaffected totals.
 
 The reduced dynamics are
 

@@ -5,11 +5,11 @@
 """
     Bnc(; N=nothing, L=nothing, x_sym=nothing, q_sym=nothing, K_sym=nothing,
         Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing,
-        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing) -> Bnc
+        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing) -> Bnc
 
 Construct a binding network model from stoichiometry (`N`) or conservation (`L`)
 matrices and optional symbol metadata. Catalysis data can be attached through
-`Γ`, `Π`, `k_sym`, `v_sym`, `w_sym`, `x_picked`, and `q_picked`.
+`Γ`, `Π`, `k_sym`, `v_sym`, `w_sym`, `x_picked`, `q_picked`, and `qcat`.
 
 # Keyword Arguments
 
@@ -25,9 +25,14 @@ matrices and optional symbol metadata. Catalysis data can be attached through
     `log k_old = F * log k + F0`.
   - `k_sym`: Symbols for catalysis rate constants.
   - `v_sym`: Symbols for catalysis fluxes.
-  - `w_sym`: Symbols for the new conservation quantities induced by catalysis.
+  - `w_sym`: Names of new conserved combinations. Unaffected binding totals
+    retain their names, including those given a zero row in `Γ`.
   - `x_picked`: Picked species for catalysis flux monomials.
-  - `q_picked`: Picked qK coordinates affected by catalysis.
+  - `q_picked`: Binding totals in the row order of `Γ`. Required for a
+    compressed matrix. A full matrix defaults to the current `q_sym` order.
+  - `qcat`: Independent dynamical totals, in the desired order. Their rows
+    must form a basis of the row space of `Γ`. An explicit `q_picked` already
+    specifies `qcat` when all its rows are independent.
 
 # Returns
 
@@ -105,7 +110,7 @@ end
 #========================================================================================#
 
 """
-    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing) -> nothing
+    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing) -> nothing
 
 Attach or update catalysis data on a `Bnc` model in-place.
 
@@ -127,9 +132,14 @@ usual. Definition updates must not run concurrently with reads or enumeration.
     `log k_old = F * log k + F0`.
   - `k_sym`: Symbols for catalysis rate constants.
   - `v_sym`: Symbols for catalysis fluxes, where `log v = Π log x + F log k + F0`.
-  - `w_sym`: Symbols for the new conservation quantities induced by catalysis.
+  - `w_sym`: Names of new conserved combinations. Unaffected binding totals
+    retain their names, including those given a zero row in `Γ`.
   - `x_picked`: Picked species for catalysis flux monomials.
-  - `q_picked`: Picked qK coordinates affected by catalysis.
+  - `q_picked`: Binding totals in the row order of `Γ`. Required for a
+    compressed matrix. A full matrix defaults to the current `q_sym` order.
+  - `qcat`: Independent dynamical totals, in the desired order. Their rows
+    must form a basis of the row space of `Γ`. An explicit `q_picked` already
+    specifies `qcat` when all its rows are independent.
 
 # Returns
 
@@ -146,8 +156,10 @@ function update_catalysis!(
     w_sym::Union{<:AbstractVector, Nothing}=nothing,
     x_picked::Union{<:AbstractVector, Nothing}=nothing,
     q_picked::Union{<:AbstractVector, Nothing}=nothing,
+    qcat::Union{<:AbstractVector, Nothing}=nothing,
 )
     if isnothing(Γ) && isnothing(Π)
+        isnothing(qcat) || throw(ArgumentError("Provide Γ when specifying qcat."))
         return nothing
     elseif isnothing(Γ)
         throw(ArgumentError("You shall provide Γ when providing Π."))
@@ -185,16 +197,6 @@ function update_catalysis!(
         L=copy(model.L), q_sym=copy(model.q_sym), diagnostics=copy(model._diagnostics),
     )
     try
-        model._definition_revision += UInt64(1)
-        if !isnothing(q_picked)
-            q_idx = locate_sym_qK.(Ref(model), q_picked)
-            new_order = vcat(q_idx, setdiff(1:(model.d), q_idx))
-            _change_q_L_order!(model, new_order)
-            _remove_regime_data!(model)
-        else
-            @info "q_cat is not picked, the catalysis will involve the first r_v q by default"
-        end
-
         n_old_k = size(Π, 1)
         n_independent_k = isnothing(F) ? n_old_k : size(F, 2)
         k_sym = if isnothing(k_sym)
@@ -204,7 +206,9 @@ function update_catalysis!(
         end
         v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:size(Π, 1)) : name_converter(v_sym)
         w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
-        model.catalysis = CatalysisData(model, Γ, Π, k_sym, w_sym, v_sym, F, F0)
+        model.catalysis = CatalysisData(
+            model, Γ, Π, k_sym, w_sym, v_sym, F, F0; q_picked, qcat
+        )
         _warn_if_free_energy_qK2x_disabled(model)
     catch
         for i in eachindex(previous.fields)
@@ -224,10 +228,17 @@ end
 # Catalysis-induced conservation basis repair
 #========================================================================================#
 
+function _catalysis_q_indices(bn::Bnc, totals, keyword)
+    indices = Int[locate_sym(bn.q_sym, q) for q in totals]
+    all(i -> 1 <= i <= bn.d, indices) && allunique(indices) ||
+        throw(ArgumentError("`$keyword` must identify distinct binding totals in q_sym."))
+    return indices
+end
+
 function fix_bn_catalysis!(bn::Bnc, new_ord::Vector{Int}, L_Γ::AbstractMatrix{Int}, w_sym)
     bn._definition_revision += UInt64(1)
     d_dep = size(L_Γ, 2)
-    d_cat_full = length(new_ord)
+    d_cat_full = size(L_Γ, 1)
     d_cat = d_cat_full - d_dep
 
     if new_ord != collect(1:length(new_ord))
@@ -279,7 +290,7 @@ function fix_bn_catalysis!(bn::Bnc, new_ord::Vector{Int}, L_Γ::AbstractMatrix{I
     dropzeros!(bn.L)
     _remove_regime_data!(bn) # remove the cached regime data, since the regimes will be changed.
     _rebuild_helper!(bn) # rebuild the helper parameters since L has been changed.
-    return nothing
+    return L_Γ
 end
 
 #========================================================================================#

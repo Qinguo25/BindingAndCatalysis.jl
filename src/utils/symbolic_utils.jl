@@ -3,7 +3,7 @@
 
 Convert a vector of symbols or numbers into Symbolics variables.
 """
-function name_converter(name::Vector{<:T})::Vector{Num} where {T}
+function name_converter(name::AbstractVector{T})::Vector{Num} where {T}
     if T <: Num
         return name
     else

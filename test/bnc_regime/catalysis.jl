@@ -287,6 +287,7 @@ end
         Γ=[1 -1; -1 1],
         Π=[1 0 0; 0 1 0],
         q_picked=[:tE, :tS],
+        qcat=[:tE],
         k_sym=[:β, :γ],
         w_sym=[:wtot],
     )
@@ -299,7 +300,8 @@ end
 @testset "Catalysis Default Identity Pi From Picked Species" begin
     model = minimal_model()
     update_catalysis!(
-        model; Γ=[1 -1; -1 1], x_picked=[:E, :S], q_picked=[:tE, :tS], k_sym=[:β, :γ]
+        model; Γ=[1 -1; -1 1], x_picked=[:E, :S], q_picked=[:tE, :tS],
+        qcat=[:tE], k_sym=[:β, :γ]
     )
 
     @test Matrix(get_catalysis_network(model).Π) == [1 0 0; 0 1 0]
@@ -426,7 +428,7 @@ end
 
 @testset "High-Nullity Binding-Catalysis Regimes Keep Consistency" begin
     model = sparse_singular_model()
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0 0 0; 0 1 0 0 0 0], k_sym=[:k1, :k2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0 0 0; 0 1 0 0 0 0], q_picked=[1], k_sym=[:k1, :k2])
     match_regimes!(model)
 
     bind_high = filter(
@@ -446,7 +448,7 @@ end
     @test length(H0_low) == model.n
 
     high_model = sparse_singular_model()
-    update_catalysis!(high_model; Γ=[1 -1], Π=[1 0 0 0 0 0; 1 0 0 0 0 0], k_sym=[:k1, :k2])
+    update_catalysis!(high_model; Γ=[1 -1], Π=[1 0 0 0 0 0; 1 0 0 0 0 0], q_picked=[1], k_sym=[:k1, :k2])
     match_regimes!(high_model)
 
     consistency_only = filter(r -> r.nlt > 1, get_bnc_regimes(high_model))
