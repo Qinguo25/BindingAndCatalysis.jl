@@ -47,8 +47,8 @@ using BindingAndCatalysis
 Start Julia with `julia --project=.` from the repository root after running
 `Pkg.instantiate()` in that project. For a separate analysis environment or
 the optional plotting environment, follow the [installation instructions](../README.md#installation).
-The numerical documentation examples were checked with Julia 1.13.2;
-the project does not declare a minimum supported Julia version.
+Use Julia 1.12 or a later 1.x release. The numerical documentation examples
+were checked with Julia 1.13.2.
 
 For plotting, load a Makie backend and `GraphMakie` before loading the package:
 

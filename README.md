@@ -33,9 +33,8 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. --threads=1 docs/examples/binding_equilibrium.jl
 ```
 
-The numerical documentation examples were checked with Julia 1.13.2. The project
-does not declare a minimum Julia version; compatibility with other versions is
-not established by these example checks. Numerical workflows need no plotting
+The minimum supported Julia version is 1.12. The numerical documentation
+examples were checked with Julia 1.13.2. Numerical workflows need no plotting
 packages. The polyhedral backend uses Polyhedra.jl and CDDLib.jl.
 
 To use this checkout from a separate analysis project, activate that project

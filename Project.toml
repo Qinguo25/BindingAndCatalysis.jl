@@ -34,6 +34,7 @@ Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 BindingAndCatalysisVisualizationExt = ["GraphMakie", "ImageFiltering", "Makie"]
 
 [compat]
+julia = "1.12"
 CDDLib = "0.10.2"
 MvNormalCDF = "0.3.3"
 Polyhedra = "0.8.1"
