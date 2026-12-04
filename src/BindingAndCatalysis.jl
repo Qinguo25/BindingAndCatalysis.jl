@@ -8,6 +8,7 @@ module BindingAndCatalysis
 using LinearAlgebra
 using Symbolics
 
+import HomotopyContinuation as HC
 import DiffEqCallbacks as CB
 import OrdinaryDiffEq as ODE
 using OrdinaryDiffEq: AutoForwardDiff, ODESolution
@@ -46,7 +47,7 @@ using .ExactTypes: ExactLogExpr, exact_log10, exact_log10_ratio
 # Public API exports
 #========================================================================================#
 
-export Bnc, update_catalysis!
+export Bnc, update_catalysis!, finite_steady_states
 export ExactLogExpr, exact_log10, exact_log10_ratio
 
 # Polyhedra backend exports
@@ -586,6 +587,8 @@ _include_src("SIMO.jl")
 _include_src("symbolics.jl")
 _include_src("RegimeConstraints.jl")
 _include_src("steady_state_regimes.jl")
+_include_src("finite_steady_state_diagnostics.jl")
+_include_src("finite_steady_states.jl")
 _include_src("RegimeAnalysis.jl")
 _include_src("RegimeIntegration.jl")
 _include_src("RegimeMonteCarlo.jl")

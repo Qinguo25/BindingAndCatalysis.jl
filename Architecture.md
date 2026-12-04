@@ -296,6 +296,44 @@ respectively. `BncControl.stable` separately reports Hurwitz stability of its
 specific linear state matrix, and finite steady-state root stability labels
 retain their pointwise meaning.
 
+### Finite positive steady states
+
+`finite_steady_states(model; w, K, k)` uses the selected physical reactions
+and fixed linear parameter values. The unknowns are the species concentrations
+in their original order. The physical equations are
+
+$$
+W x=w,\qquad N\log x=\log K,\qquad \Gamma v(x,k)=0 .
+$$
+
+The active flux coefficients include the model's affine rate mapping
+`F * log10.(k) + F0`. Each binding equality becomes a polynomial by moving
+negative powers to the other side. An independent subset of the rows of
+`Γ` suffices for the finite flux balances. Each balance can be divided by
+a common species monomial on the positive orthant. HomotopyContinuation.jl
+tracks the total-degree paths and tests finite endpoints with interval
+certificates. The solver checks candidate concentrations against every
+original binding, conservation and active flux-balance equation. Every
+choice of `qcat` uses the same physical model.
+
+Each returned candidate has physical residuals and an `isolation` field.
+`:isolated` denotes a positive real zero enclosed by a uniqueness certificate
+for the numerical polynomial system. `:unresolved` marks a candidate that
+passed the physical residual checks but whose isolation is undetermined.
+`:numerically_complete` requires all expected paths to have distinct, regular,
+classified finite endpoints, or a direct exclusion of positive equilibria.
+`:inconclusive` records a path budget, unresolved endpoints or possible
+degeneracy. A singular root can have finite multiplicity or belong to a family.
+
+At a regular root, the local physical Jacobian acts on independent totals
+at fixed `w,K,k`. Its determinant sign and its eigenvalues refer to this
+reduced dynamics, so conserved directions do not add artificial zero
+eigenvalues. When the stoichiometric leaf has dimension zero, the Jacobian
+is the empty matrix, its determinant is one, and stability is vacuous on
+that leaf. Poor conditioning or unresolved real parts can make the
+classification indeterminate. The affine maps and D-stability certificates
+of dominance regimes remain separate queries.
+
 ### Linear BNC Control Layer
 
 `src/BncControl.jl` provides public control-oriented summaries built on top of a
@@ -1195,7 +1233,7 @@ Maintenance notes:
 1. Dependencies and exact numeric types.
 2. `volume_calc.jl`, `RTypes.jl`, and shared core types.
 3. `Bnc`, `CatalysisData`, `BindRegime`, and `Regimes` struct definitions.
-4. `initialize.jl`.
+4. `steady_state_catalysis.jl` and `initialize.jl`.
 5. Mathcore files:
    - `find_matrix_vertex.jl`
    - `d_stable.jl`
@@ -1227,6 +1265,9 @@ Maintenance notes:
    - `SIMO.jl`
    - `symbolics.jl`
    - `RegimeConstraints.jl`
+   - `steady_state_regimes.jl`
+   - `finite_steady_state_diagnostics.jl`
+   - `finite_steady_states.jl`
    - `RegimeAnalysis.jl`
    - `RegimeIntegration.jl`
    - `RegimeMonteCarlo.jl`
@@ -1270,6 +1311,10 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 
 - `src/qK_x_mapping.jl`: qK/x maps and homotopy trajectories.
 - `src/catalysis_dynamics.jl`: full and reduced catalysis ODE simulations.
+- `src/finite_steady_states.jl` constructs and solves the fixed-parameter
+  polynomial system and reports root isolation and path coverage.
+- `src/finite_steady_state_diagnostics.jl` checks the original physical
+  residuals and evaluates the Jacobian on the conserved leaf.
 - `src/regime_assign.jl`: compiled classifiers and assignment.
 - `src/numeric.jl`: qK/x Jacobian numerical helpers.
 - `src/volume_calc.jl`: `Volume` type.

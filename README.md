@@ -16,6 +16,7 @@ Start with the [first script](#first-script), then choose a workflow:
 | Inspect regimes, conditions, affine maps, and graphs | [User guide, Sections 5–10](docs/user_guide.md#5-binding-regimes) | [Binding equilibrium](docs/examples/binding_equilibrium.jl) |
 | Scan one binding input and inspect several output species | [SIMO workflow](docs/user_guide.md#15-simo-workflows) | [Binding SIMO](docs/examples/binding_simo.jl) |
 | Enumerate catalytic steady-state regimes for a subset of fluxes | [Steady-state flux selection](docs/user_guide.md#steady-state-flux-selection) | [Reversible three-species chain](docs/examples/steady_state_fluxes.jl) |
+| Find isolated positive steady states at fixed totals and rates | [Finite steady-state solver](docs/getting_started.md#find-isolated-positive-steady-states) | [Three positive roots](docs/examples/steady_state_fluxes.jl) |
 | Add catalysis; verify a finite steady state and a trajectory | [Catalytic model recipe](docs/getting_started.md#adding-catalysis) | [Catalysis and finite steady state](docs/examples/catalysis_steady_state.jl) |
 | Restrict parameters and measure a selected regime union | [Constraints](docs/user_guide.md#12-constrained-multistability-and-r-index), [measure semantics](docs/user_guide.md#19-dominance-labels-and-constrained-analysis) | [Finite constrained measure](docs/examples/constrained_measure.jl) |
 | Define a general variation subspace or affine fiber | [Fiber geometry and supported enumeration](docs/user_guide.md#20-fiber-geometry) | [Fiber geometry](docs/examples/fiber_geometry.jl) |

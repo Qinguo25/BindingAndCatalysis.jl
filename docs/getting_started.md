@@ -185,12 +185,48 @@ species re-equilibrate at the new totals.
 The residual check establishes the steady state; reaching a requested final
 time alone establishes only trajectory completion.
 
-This scalar search is a worked numerical recipe, not a general complete root
-enumerator. BNC regime enumeration and `assign_bnc_regime_wKk` describe
-dominance-based stationary states. For one or two dynamic totals, the optional
+The scalar bracket checks this particular root. To search for all isolated
+positive steady states at fixed parameters, use the solver below. BNC regime
+enumeration and `assign_bnc_regime_wKk` describe dominance-based stationary states. For one or two dynamic totals, the optional
 [`plot_qcat_slice_with_flux`](user_guide.md#finite-catalytic-roots-on-a-slice)
 also returns numerically found roots. Grid and seed searches can miss roots;
 always check the finite binding and physical catalytic residuals.
+
+## Find isolated positive steady states
+
+`finite_steady_states(model; w, K, k)` takes fixed **linear** parameter values
+in the orders given by `w_symbol`, `K_symbol`, and `k_symbol`. Empty blocks
+can be omitted. For a closed model with $T=A+B$:
+
+```julia
+cubic = Bnc(
+    N=zeros(Int, 0, 2), L=[1 0; 0 1], x_sym=[:A, :B], q_sym=[:qA, :qB],
+    Γ=[1 -1 1 -1; -1 1 -1 1], Π=[0 1; 1 0; 2 1; 3 0], w_sym=[:T],
+)
+result = finite_steady_states(cubic; w=[100.0], k=[0.06, 10.94, 0.06, 0.94])
+result.completeness
+[(r.x, r.det_sign, r.stability) for r in sort(result.roots; by=r -> r.x[1])]
+```
+
+On $B=100-A$, the flux balance is
+$\dot A=-(A-1)(A-2)(A-3)$. The isolated roots $(A,B)=(1,99),(2,98),(3,97)$
+have derivatives $-2,+1,-2$. They are respectively stable, unstable, and
+stable to small perturbations that preserve $T$. In higher dimensions,
+`det_sign` gives the orientation of the physical time Jacobian at fixed
+conserved totals, in independent original total coordinates. Negative real
+parts for all its eigenvalues give local
+asymptotic stability. A positive real part gives instability.
+
+The total-degree homotopy tracks complex paths, then checks positive real
+candidates against the original equations. An isolated root has a neighborhood
+containing no other steady state at the same parameter values. With
+`r.isolation == :isolated`, the solver verified a unique positive real root
+locally for the numerical polynomial system. An `:unresolved` candidate
+passes the physical residual checks but could belong to a family.
+`r.residuals` measures binding, conservation, and flux-balance errors. Small residuals near a multiple root can accompany larger errors in
+concentrations. `:numerically_complete` reports numerical coverage. With
+`:inconclusive`, inspect `result.diagnostics.reason` and the path counts
+before interpreting the number of roots.
 
 ## Run the examples
 
@@ -214,7 +250,7 @@ julia --project=. --threads=1 docs/examples/linear_control.jl
 | `constrained_measure.jl` | One-region finite fraction about `0.68` in the checked seeded run; sampling error about `0.013`; inspect its status and interval |
 | `fiber_geometry.jl` | Ambient/fiber/base dimensions `(3,2,1)`; a point `[0,-1,-1]` in the prescribed fiber |
 | `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; physical totals trajectory `(3,21)`, a substrate step, and species map `(5,6)` |
-| `steady_state_fluxes.jl` | Two regimes for $A⇌B$ with $C$ conserved, distinguished by the larger contribution to $A+B$ |
+| `steady_state_fluxes.jl` | Two regimes for $A⇌B$ at fixed $C$, then three isolated roots in a closed cubic model |
 | `linear_control.jl` | Matrix shapes `(1,1)`, `(1,6)`, `(5,1)`, `(5,6)`; doubling the timescale halves `A,B`, preserves DC gain, and satisfies the Gramian equation |
 
 For optional static graph, partition, SIMO, and finite-root plots, install the

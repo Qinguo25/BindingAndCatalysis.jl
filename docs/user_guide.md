@@ -1744,8 +1744,10 @@ coverage matters, and independently verify physical flux and binding residuals.
 
 The [complete scalar recipe](examples/catalysis_steady_state.jl) does that
 without plotting dependencies and finds `qP≈0.5` at these symmetric parameters.
-It uses an explicitly defined scalar bracket; it does not claim a general
-finite-root enumeration API or prove that every root of another model is found.
+For a fixed parameter point, `finite_steady_states` tracks polynomial
+homotopy paths and checks the physical equations. The [three-root
+example](getting_started.md#find-isolated-positive-steady-states) illustrates
+its completeness status and per-root stability.
 
 ## 14. Symbolic Output
 

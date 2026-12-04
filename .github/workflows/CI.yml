@@ -43,4 +43,7 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
       - name: Resolve Julia dependencies
         run: julia --project=. -e 'using Pkg; Pkg.resolve()'
+      - name: Run the catalytic steady-state example
+        if: matrix.version == '1.13'
+        run: julia --project=. docs/examples/steady_state_fluxes.jl
       - uses: julia-actions/julia-runtest@v1

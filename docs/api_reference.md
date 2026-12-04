@@ -16,6 +16,7 @@ then follow the linked guide sections for argument and result contracts.
 | Solve or check finite binding | `qK2x`, `x2qK`, `qK2x_residual`, `solve_logx_checked` | [Coordinate modes and full residual](user_guide.md#4-converting-between-x-and-qk); [runnable example](examples/binding_equilibrium.jl) |
 | Finite logarithmic derivatives | `logder_x_qK`, `logder_qK_x`, `∂logx_∂logqK`, `∂logqK_∂logx` | Point-dependent Jacobians, species/parameter row and column order. [Derivative recipe](user_guide.md#finite-reaction-orders) |
 | Continue a changing binding parameter vector | `x_traj_with_qK_change` | Parameter homotopy from `startqK` to `endqK`, not physical time dynamics. [Continuation recipe](user_guide.md#finite-reaction-orders) |
+| Find isolated positive steady states at fixed parameters | `finite_steady_states` | [Inputs, per-root stability and numerical path status](getting_started.md#find-isolated-positive-steady-states) |
 | Integrate catalytic dynamics | `simulate_catalysis_trajectory`, `qcat_traj_cat`, `trajectory_matrix`, `simulate_adaptation` | [Physical and reduced trajectories](user_guide.md#13-catalysis-and-adaptation-simulations); [finite root and trajectory script](examples/catalysis_steady_state.jl) |
 | Lower-level species/total trajectories | `x_traj_cat`, `qK_traj_cat`, `q_traj_cat`, `catalysis_logx` | [Trajectory interfaces](user_guide.md#trajectory-interfaces); `catalysis_logx` returns a SciML solution |
 
