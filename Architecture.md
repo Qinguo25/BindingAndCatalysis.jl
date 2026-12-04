@@ -296,6 +296,46 @@ respectively. `BncControl.stable` separately reports Hurwitz stability of its
 specific linear state matrix, and finite steady-state root stability labels
 retain their pointwise meaning.
 
+### Stability of a physical dominance regime
+
+`regime_stability(rgm; max_vertices=256)` classifies the slow dynamics on
+the conserved leaf at fixed `w,K,k`. A certificate applies to positive steady
+states sufficiently deep in the given dominance regime. Existence and
+stability at a specified finite parameter point belong to
+`finite_steady_states`. The physical query uses the original binding totals
+and requires no choice of `qcat`.
+
+Let $m$ be the rank of the active stoichiometric matrix. The binding
+assumptions include nonnegative conservation rows, $NL^\top=0$ and
+nonsingular binding coordinates. A zero-dimensional slow leaf is stable
+by convention. For a positive-dimensional leaf, select $m$ independent
+original balance rows $I$. Stack the conserved-total winners $P_w$, the
+binding rows $N$, and the winning kinetic-order differences $\Delta\Pi_I$.
+Call this square matrix $M$. The reference matrix uses the physical
+conserved rows $W$ and original totals $L_I$ in the same block order.
+Both matrices must be nonsingular. Their exact determinants give the
+orientation of the negative reduced Jacobian,
+
+$$
+\sigma=(-1)^m \operatorname{sign}
+\frac{\det [P_w;N;\Delta\Pi_I]}{\det [W;N;L_I]}.
+$$
+
+Negative orientation gives `:unstable`. In one dimension positive
+orientation gives `:stable`. In higher dimensions, solve $MU=[0;I_m]$.
+In the dominance limit, each row of the normalized inverse Jacobian lies
+in the convex hull of the rows $U_{j,:}$ for species with $L_{ij}>0$ in
+the corresponding selected total. In two dimensions, positive orientation and strictly
+negative diagonal entries for every allowed row establish stability. Strictly
+positive diagonal entries establish instability under the same orientation.
+For higher dimensions, a common positive diagonal $P$ with
+$Q^\top P+P Q\prec0$ at every row-choice vertex $Q$ covers their convex hull.
+The resulting strict diagonal Lyapunov inequality establishes Hurwitz
+stability under every positive diagonal scaling. The solver proposes a witness
+and exact arithmetic checks its strict inequalities. The vertex budget
+limits this search. Missing prerequisites or a failed certificate yield
+`:unknown`.
+
 ### Finite positive steady states
 
 `finite_steady_states(model; w, K, k)` uses the selected physical reactions
@@ -646,10 +686,12 @@ feasible=true/false/nothing
 stable=true/false/nothing
 ```
 
-For regime APIs, `stable` filters the D-stability result returned by
-`is_dstable`; `stable=false` selects negative certificates rather than proving
-every parameter point unstable. Undetermined results are retained only when
-the filter is `nothing`.
+On the physical catalog, `stability=:stable`, `:unstable` or `:unknown`
+selects the matching result of `regime_stability`. Omitting this filter
+skips the certificate calculation. On the dynamic catalog, `stable=true`
+and `stable=false` select positive and negative `is_dstable` certificates,
+respectively. Undetermined D-stability results are retained when `stable`
+is `nothing`.
 
 Assignment and search APIs use:
 
@@ -1266,6 +1308,7 @@ Maintenance notes:
    - `symbolics.jl`
    - `RegimeConstraints.jl`
    - `steady_state_regimes.jl`
+   - `steady_state_stability.jl`
    - `finite_steady_state_diagnostics.jl`
    - `finite_steady_states.jl`
    - `RegimeAnalysis.jl`
@@ -1293,6 +1336,8 @@ files that depend on methods loaded later.
 - `src/steady_state_catalysis.jl`: active fluxes and their conserved totals.
 - `src/steady_state_regimes.jl`: joint dominance choices, species maps, and
   parameter conditions for physical steady-state regimes.
+- `src/steady_state_stability.jl` classifies physical dominance regimes using
+  exact determinant signs and verified inverse-Jacobian bounds.
 - `src/BncControl.jl`: BNC linear control models, control metrics,
   steady-state invariance, input responsiveness, and H_bd provenance helpers.
 

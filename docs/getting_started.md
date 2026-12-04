@@ -250,7 +250,7 @@ julia --project=. --threads=1 docs/examples/linear_control.jl
 | `constrained_measure.jl` | One-region finite fraction about `0.68` in the checked seeded run; sampling error about `0.013`; inspect its status and interval |
 | `fiber_geometry.jl` | Ambient/fiber/base dimensions `(3,2,1)`; a point `[0,-1,-1]` in the prescribed fiber |
 | `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; physical totals trajectory `(3,21)`, a substrate step, and species map `(5,6)` |
-| `steady_state_fluxes.jl` | Two regimes for $A⇌B$ at fixed $C$, then three isolated roots in a closed cubic model |
+| `steady_state_fluxes.jl` | Two regimes for $A⇌B$ at fixed $C$, a stable $X+Y⇌C$ system with inflow and outflow, and three isolated roots in a closed cubic model |
 | `linear_control.jl` | Matrix shapes `(1,1)`, `(1,6)`, `(5,1)`, `(5,6)`; doubling the timescale halves `A,B`, preserves DC gain, and satisfies the Gramian equation |
 
 For optional static graph, partition, SIMO, and finite-root plots, install the

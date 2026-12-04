@@ -28,6 +28,15 @@ for rate_ratio in (0.01, 100.0)
     println("kAB/kBA = ", rate_ratio, ", dominant term in A+B = ", A > B ? :A : :B)
 end
 
+# X+Y ⇌ C with constant inflow and first-order loss of each free species.
+# qX=X+C and qY=Y+C can both be dominated by the same complex.
+inflow_outflow = Bnc(
+    N=[1 1 -1], L=[1 0 1; 0 1 1], x_sym=[:X, :Y, :C], q_sym=[:qX, :qY],
+    Γ=[1 -1 0 0; 0 0 1 -1], Π=[0 0 0; 1 0 0; 0 0 0; 0 1 0],
+)
+cell = only(get_bnc_regimes(inflow_outflow))
+@assert regime_stability(cell) == :stable
+
 # Closed two-species model with T=A+B. The four fluxes have rates
 # k1*B, k2*A, k3*A^2*B, k4*A^3. Each transfers one unit from B to A or back.
 cubic = Bnc(

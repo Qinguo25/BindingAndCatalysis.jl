@@ -159,9 +159,17 @@ function is_asymptotic(rgm::SteadyStateRegime)
                              length(rgm.flux_pos); asymptotic=true)
 end
 
-function get_bnc_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing, kwargs...)
-    isnothing(stable) || throw(ArgumentError("Dynamical stability is unavailable for steady-state regimes."))
-    return filter(_get_filter(; kwargs...), rgms)
+function get_bnc_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing,
+                         stability=nothing, max_vertices::Integer=_DEFAULT_STABILITY_MAX_VERTICES,
+                         kwargs...)
+    isnothing(stable) || throw(ArgumentError(
+        "Use stability=:stable, :unstable, or :unknown for physical steady-state regimes."))
+    isnothing(stability) || (stability isa Symbol && stability in (:stable, :unstable, :unknown)) ||
+        throw(ArgumentError("stability must be :stable, :unstable, or :unknown."))
+    max_vertices >= 0 || throw(ArgumentError("max_vertices must be nonnegative."))
+    matches = _get_filter(; kwargs...)
+    return filter(r -> matches(r) &&
+        (isnothing(stability) || regime_stability(r; max_vertices) === stability), rgms)
 end
 
 n_bnc_regimes(regimes::AbstractVector{SteadyStateRegime}; kwargs...) =

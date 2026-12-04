@@ -35,6 +35,7 @@ then follow the linked guide sections for argument and result contracts.
 | Display symbolic equations | `show_conservation`, `show_equilibrium`, `show_condition_qK`, `show_condition_wKk`, `show_expression_x`, `show_catalysis_dynamics`, `show_reduced_catalysis_dynamics` | [Symbolic output](user_guide.md#14-symbolic-output); most condition/expression helpers accept `log_space=false` |
 | Build layer-specific graphs | `get_regimes_graph!`, `get_catalysis_regimes_graph!`, `get_bnc_regimes_graph!` | [Constructors and charts](user_guide.md#8-regime-graphs-and-visualization) |
 | Inspect interfaces | `get_neighbors`, `get_edge`, `get_interface`, `get_change_dir`, `show_interface`, `recession_geometry`, `facet_recession_geometry`, `edge_recession_geometry` | [Native interfaces and recession diagnostics](user_guide.md#8-regime-graphs-and-visualization) |
+| Local stability of a physical steady-state regime | `regime_stability` | [Strong dominance, local stability, and unknown results](user_guide.md#local-stability-under-strong-dominance) |
 | D-stability and derivative provenance | `is_dstable`, `stability_code`, `judge_dstable`, `hbd_source`, `get_H_bd_info` | [Certificate meaning](user_guide.md#10-catalysis-and-bnc-regimes); [finite control stability](user_guide.md#11-linear-bnc-control-and-responsiveness) |
 
 For a regular BNC regime, `get_affine_wKk2v` returns `(Hv,hv)` with

@@ -119,6 +119,72 @@ function _neg_lyap_triangle(
     return tri
 end
 
+# Check each strict Lyapunov inequality using exact Schur complements.
+# Only the upper triangle is used. Every pivot must be strictly positive.
+function _exact_diagonal_witness(U, vertices, p)
+    all(>(0), p) || return false
+    for rows in vertices
+        PQ = Diagonal(p) * U[collect(rows), :]
+        S = -(PQ + transpose(PQ))
+        n = size(S, 1)
+        for i in 1:n
+            S[i, i] > 0 || return false
+            for j in (i + 1):n
+                factor = S[i, j] / S[i, i]
+                for k in j:n
+                    S[j, k] -= factor * S[i, k]
+                end
+            end
+        end
+    end
+    return true
+end
+
+"""
+Seek one positive diagonal P with Q'P + P*Q strictly negative definite for
+every independent choice of row Q[i,:] from U[supports[i],:]. This inequality
+then holds throughout their convex hull. A false result gives no certificate.
+"""
+function _common_diagonal_certificate(
+    U::AbstractMatrix{<:Union{Integer,Rational}}, supports, max_vertices::Integer,
+)
+    n = size(U, 2)
+    length(supports) == n || throw(DimensionMismatch("Expected one support per balance."))
+    n == 0 && return true
+    choices = [unique(j -> Tuple(@view U[j, :]), support) for support in supports]
+    budget = max_vertices
+    for (i, rows) in enumerate(choices)
+        1 <= length(rows) <= budget || return false
+        budget = div(budget, length(rows))
+        # Strict definiteness requires a negative diagonal entry at every vertex.
+        all(j -> U[j, i] < 0, rows) || return false
+    end
+
+    exact = Rational{BigInt}.(U)
+    vertices = Iterators.product(choices...)
+    _exact_diagonal_witness(exact, vertices, ones(Int, n)) && return true
+
+    model = _build_model(_default_optimizer_factory(20.0))
+    # Only the primal diagonal is needed for the exact check.
+    JuMP.set_optimizer_attribute(model, "chordal_decomposition_complete_dual", false)
+    JuMP.@variable(model, p[1:n] >= 0)
+    JuMP.@variable(model, t >= 0)
+    JuMP.@constraint(model, sum(p) == 1)
+    for rows in vertices
+        Q = exact[collect(rows), :]
+        # A positive scale per vertex preserves the set of common witnesses.
+        A = sparse(Float64.(Q ./ maximum(abs, Q)))
+        tri = _neg_lyap_triangle(A, p, t)
+        JuMP.@constraint(model, tri in MOI.PositiveSemidefiniteConeTriangle(n))
+    end
+    JuMP.@objective(model, Max, t)
+    JuMP.optimize!(model)
+    JuMP.has_values(model) || return false
+    witness = JuMP.value.(p)
+    all(isfinite, witness) || return false
+    return _exact_diagonal_witness(exact, vertices, Rational{BigInt}.(witness))
+end
+
 """
 求解
 max t

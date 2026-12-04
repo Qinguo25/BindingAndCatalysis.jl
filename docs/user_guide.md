@@ -702,6 +702,40 @@ The [runnable example](examples/steady_state_fluxes.jl) obtains both with
 `get_affine_wKk2x` for a regular regime's species map, and
 `get_C_C0_nullity_xk` or `get_C_C0_nullity_wKk` for its conditions.
 
+### Local stability under strong dominance
+
+`regime_stability(rgm; max_vertices=256)` returns `:stable`, `:unstable`, or
+`:unknown` for a physical cell from `get_bnc_regimes`. The verdict describes
+small perturbations at fixed conserved totals, **if a positive steady state
+exists and the selected terms dominate sufficiently strongly**. A zero-dimensional
+conservation class is `:stable` by convention because it has no available
+perturbation direction. To select cells by verdict, use
+`get_bnc_regimes(model; stability=:stable, max_vertices=256)`.
+
+Let $J$ be the physical time Jacobian on the conservation class. For a
+regular regime, a negative sign of $\det(-J)$ certifies instability.
+In two dimensions, a positive determinant gives `:stable` when every allowed
+diagonal contribution forces negative trace, and `:unstable` when every
+contribution forces positive trace. Mixed signs or a zero contribution can
+leave the verdict `:unknown`. In three or more dimensions, the stability test
+looks for one strict diagonal Lyapunov certificate valid at all allowed
+vertices. If the number of combinations exceeds `max_vertices` after duplicate
+rows are removed, or the search finds no certificate, it returns `:unknown`.
+
+In the [two-dimensional example](examples/steady_state_fluxes.jl), $X+Y⇌C$
+bind rapidly and catalysis changes $q_X=X+C$ and $q_Y=Y+C$ according to
+$\dot q_X=k_1-k_2X$ and $\dot q_Y=k_3-k_4Y$. Each balance has just one
+flux on each side. The two total pools share $C$, so a change in either
+total can affect both free concentrations. The single physical regime is
+`:stable`, including when $C$ dominates both pools. For example, with
+all four rates equal to 1 and $K=10^{-3}$, the steady state is
+$(X,Y,C)=(1,1,1000)$.
+
+Use `finite_steady_states` at specified `w,K,k` to compute an individual
+root's physical Jacobian and eigenvalues. The older `is_dstable` tests the
+`H_bd` matrix of a matched dynamic chart. Its input is a `BncRegime` from
+`get_dynamic_regimes`.
+
 ### Shared rates and numerical parameter changes
 
 To give two fluxes one independent rate $k$ with
