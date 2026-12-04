@@ -30,10 +30,10 @@ matrices and optional symbol metadata. Catalysis data can be attached through
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Optional independent dynamical totals for trajectories and the
-    dynamic regime catalog. Omitting this keyword selects steady-state analysis.
-  - `active_fluxes`: Indices or names of reactions participating in steady
-    state. The default includes every reaction. Use an empty vector to turn
+  - `qcat`: Optional independent totals for the reduced dynamic chart.
+    Every choice shares the physical steady-state catalog and conserved totals.
+  - `active_fluxes`: Indices or names of reactions used by both physical
+    steady-state and dynamic calculations. The default includes every reaction. Use an empty vector to turn
     off catalysis while keeping the original binding totals.
 
 # Returns
@@ -139,10 +139,10 @@ usual. Definition updates must not run concurrently with reads or enumeration.
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Optional independent dynamical totals for trajectories and the
-    dynamic regime catalog. Omitting this keyword selects steady-state analysis.
-  - `active_fluxes`: Indices or names of reactions participating in steady
-    state. The default includes every reaction. Use an empty vector to turn
+  - `qcat`: Optional independent totals for the reduced dynamic chart.
+    Every choice shares the physical steady-state catalog and conserved totals.
+  - `active_fluxes`: Indices or names of reactions used by both physical
+    steady-state and dynamic calculations. The default includes every reaction. Use an empty vector to turn
     off catalysis while keeping the original binding totals.
 
 # Returns
@@ -195,40 +195,42 @@ function update_catalysis!(
         Π2
     end
 
-    inputs = _catalysis_inputs(model, Γ, Π, F, F0, k_sym, v_sym, q_picked)
-    w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
-    if isnothing(qcat)
-        model.catalysis isa CatalysisData && throw(ArgumentError(
-            "Construct a fresh binding model for steady-state analysis: this dynamic model has already replaced its original conservation rows.",
-        ))
-        cn = SteadyStateCatalysis(model, inputs, active_fluxes, w_sym)
-        model.catalysis = cn
-        model._definition_revision += UInt64(1)
-        _remove_regime_data!(model)
-        return nothing
+    if model.catalysis isa SteadyStateCatalysis && model.catalysis.owner !== model
+        throw(ArgumentError("Update catalysis on the model that owns this physical binding chart."))
     end
-    isnothing(active_fluxes) || throw(ArgumentError("Choose active_fluxes for steady-state analysis or qcat for dynamics."))
+    source = physical_binding(model)
+    inputs = _catalysis_inputs(source, Γ, Π, F, F0, k_sym, v_sym, q_picked)
+    names = isnothing(w_sym) ? nothing : name_converter(w_sym)
 
-    # A dynamic attachment can replace conservation rows in place. Restore
-    # aliases and existing analyses if a later validation or solve fails.
-    previous = (
-        fields=ntuple(i -> getfield(model, i), fieldcount(typeof(model))),
-        L=copy(model.L), q_sym=copy(model.q_sym), diagnostics=copy(model._diagnostics),
-    )
-    try
-        model.catalysis = CatalysisData(model, inputs, qcat, w_sym)
-        _warn_if_free_energy_qK2x_disabled(model)
-    catch
-        for i in eachindex(previous.fields)
-            setfield!(model, i, previous.fields[i])
-        end
-        # Restore the original mutable objects too: callers may retain aliases.
-        copyto!(model.L, previous.L)
-        copyto!(model.q_sym, previous.q_sym)
-        empty!(model._diagnostics)
-        merge!(model._diagnostics, previous.diagnostics)
-        rethrow()
+    # The dynamic binding chart uses [qcat; w]. Keep the original binding
+    # definition available for physical measurements and future attachments.
+    physical_model = if isnothing(qcat) && source === model
+        model
+    else
+        Bnc{Int}(source.N, source.L, source.x_sym, source.q_sym, source.K_sym, nothing)
     end
+    physical = SteadyStateCatalysis(physical_model, model, inputs, active_fluxes, names)
+    if isnothing(qcat)
+        chart = physical
+        L, q_sym = source.L, source.q_sym
+        helper, direction = source._L_helper, source.direction
+    else
+        rows = _catalysis_q_indices(source, qcat, :qcat)
+        chart = CatalysisData(model, physical, rows)
+        L = vcat(source.L[rows, :], physical.w_matrix)
+        q_sym = vcat(source.q_sym[rows], physical.w_sym)
+        helper = _build_matrix_helper(L)
+        direction = _det_sign_exact(vcat(L, model.N))
+    end
+
+    # Everything that validates input or factors a matrix precedes publication.
+    physical_model === model || (physical_model.catalysis = physical)
+    model.L, model.q_sym, model.catalysis = L, q_sym, chart
+    model._L_helper, model.direction = helper, direction
+    model.IntegrationHelper = nothing
+    model._definition_revision += UInt64(1)
+    _remove_regime_data!(model)
+    _warn_if_free_energy_qK2x_disabled(model)
     return nothing
 end
 
@@ -262,64 +264,6 @@ function _catalysis_q_indices(bn::Bnc, totals, keyword)
     all(i -> 1 <= i <= bn.d, indices) && allunique(indices) ||
         throw(ArgumentError("`$keyword` must identify distinct binding totals in q_sym."))
     return indices
-end
-
-function fix_bn_catalysis!(bn::Bnc, new_ord::Vector{Int}, L_Γ::AbstractMatrix{Int}, w_sym)
-    bn._definition_revision += UInt64(1)
-    d_dep = size(L_Γ, 2)
-    d_cat_full = size(L_Γ, 1)
-    d_cat = d_cat_full - d_dep
-
-    if new_ord != collect(1:length(new_ord))
-        _change_q_L_order!(bn, new_ord)
-
-        @info "q is reordered to make catalysis-involving species first"
-    end
-
-    if d_dep > 0
-        L_Γ = _positive_conservation_basis(L_Γ, bn.L[1:d_cat_full, :])
-        L_w = L_Γ' * bn.L[1:d_cat_full, :]
-
-        @info "New conservation forms as catalysis involves"
-        old_q_sym = copy(bn.q_sym[1:d_cat_full])
-        w_names = isnothing(w_sym) ? Symbolics.variables(:w, 1:d_dep) : w_sym
-        for j in 1:d_dep
-            terms = String[]
-            for i in 1:d_cat_full
-                coeff = L_Γ[i, j]
-                coeff == 0 && continue
-                qname = string(old_q_sym[i])
-                term = if coeff == 1
-                    qname
-                elseif coeff == -1
-                    "-" * qname
-                else
-                    string(coeff) * "*" * qname
-                end
-                push!(terms, term)
-            end
-            relation = isempty(terms) ? "0" : join(terms, " + ")
-            @info "$(w_names[j]) = $relation"
-        end
-        # Rename the dependent q block and replace its conservation rows with L_w.
-        bn.q_sym[(d_cat + 1):d_cat_full] = w_names
-        @assert all(L_w .>= 0) "L_w should be non-negative"
-        bn.L[(d_cat + 1):d_cat_full, :] = L_w
-    end
-
-    dropzeros!(bn.L)
-    _remove_regime_data!(bn) # remove the cached regime data, since the regimes will be changed.
-    _rebuild_helper!(bn) # rebuild the helper parameters since L has been changed.
-    return L_Γ
-end
-
-#========================================================================================#
-# Cache invalidation and lazy helpers
-#========================================================================================#
-
-@inline function _change_q_L_order!(bn::Bnc, new_ord::Vector{Int})
-    bn.q_sym[1:length(new_ord)] = bn.q_sym[new_ord]
-    return bn.L[1:length(new_ord), :] = bn.L[new_ord, :]
 end
 
 # If Gaussian elimination yields signed totals, the cone of coefficients

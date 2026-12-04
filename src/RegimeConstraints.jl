@@ -1597,7 +1597,7 @@ only `strict_feasible` regimes; asymptotic profiles include only
 function multistability_profile(
     model::Bnc;
     constraints::ParameterConstraints=parameter_constraints(model),
-    regimes=get_bnc_regimes(model; feasible=nothing),
+    regimes=get_dynamic_regimes(model; feasible=nothing),
     samples::Integer=100_000,
     max_draws::Integer=max(10 * samples, samples + 1),
     sampler::Symbol=:gaussian,
@@ -1750,7 +1750,7 @@ nonsingular regimes, together with the strict filter selected by `mode`.
 function multistability_R_index(
     model::Bnc;
     constraints::ParameterConstraints=parameter_constraints(model),
-    regimes=get_bnc_regimes(model; feasible=nothing),
+    regimes=get_dynamic_regimes(model; feasible=nothing),
     samples::Integer=100_000,
     max_draws::Integer=max(10 * samples, samples + 1),
     sampler::Symbol=:gaussian,

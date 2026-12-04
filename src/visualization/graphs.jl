@@ -333,7 +333,7 @@ function _regime_graph_node_labels(grh::RegimeGraph)
         return [
             let labels = dominance_labels(rgm)
                 join(getproperty.([labels.q; labels.f_plus; labels.f_minus], :text), "\n")
-            end for rgm in get_bnc_regimes(grh.bn; feasible=nothing)
+            end for rgm in _dynamic_bnc_regimes_data(grh.bn)
         ]
     end
 end
@@ -371,7 +371,7 @@ function _regime_graph_node_colors(
             rgm in get_catalysis_regimes(grh.bn)
         ]
     else
-        return map(vec(grh.bn.BncRegimes)) do rgm
+        return map(_dynamic_bnc_regimes_data(grh.bn)) do rgm
             if _bnc_color_nullity(rgm, edge_space) > 0
                 singular_color
             elseif any(is_asymptotic(rgm))
@@ -399,12 +399,11 @@ function _node_subset_by_nullity(
 )
     kind = _regime_graph_kind(grh)
     if kind === :bnc
-        nodes = [
-            i for i in eachindex(grh.bn.BncRegimes) if is_feasible(grh.bn.BncRegimes[i])
-        ]
+        regimes = _dynamic_bnc_regimes_data(grh.bn)
+        nodes = findall(is_feasible, regimes)
         hide_nullity_ge_2 || return nodes
         return [
-            i for i in nodes if _bnc_color_nullity(grh.bn.BncRegimes[i], edge_space) <= 1
+            i for i in nodes if _bnc_color_nullity(regimes[i], edge_space) <= 1
         ]
     end
     hide_nullity_ge_2 || return collect(1:length(grh.neighbors))

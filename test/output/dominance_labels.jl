@@ -39,8 +39,7 @@
     labels.catalysis_perm[1] = 99
     @test get_catalysis_perm(cat) == original_perm
 
-    match_regimes!(model; warn_singular_propagation=false)
-    combined = get_bnc_regime(model, 1, get_idx(cat))
+    combined = get_dynamic_regime(model, 1, get_idx(cat))
     joint = dominance_labels(combined)
     @test joint.binding_index == get_idx(get_binding_regime(combined))
     @test joint.catalysis_index == get_idx(cat)

@@ -78,8 +78,7 @@
 
     @testset "combined public condition preserves catalysis balance rows" begin
         model = minimal_catalysis_model()
-        match_regimes!(model; warn_singular_propagation=false)
-        rgm = first(get_bnc_regimes(model; feasible=nothing))
+        rgm = first(get_dynamic_regimes(model; feasible=nothing))
 
         C_bind, C0_bind = get_C_C0_xk(get_binding_regime(rgm))
         C_cat, C0_cat, nlt_cat = get_C_C0_nullity_xk(get_catalysis_regime(rgm))
@@ -104,14 +103,14 @@
             k_sym=[:k],
         )
 
-        match_regimes!(model; warn_singular_propagation=false)
-        diagnostics = bnc_regime_diagnostics(model)
+        get_dynamic_regimes(model)
+        diagnostics = dynamic_regime_diagnostics(model)
         @test diagnostics.n_regimes == 8
         @test diagnostics.n_feasible == 7
         @test diagnostics.n_infeasible == 1
-        @test length(get_bnc_regimes(model; feasible=nothing)) == 8
-        @test length(get_bnc_regimes(model; feasible=false)) == 1
-        infeasible = only(get_bnc_regimes(model; feasible=false))
+        @test length(get_dynamic_regimes(model; feasible=nothing)) == 8
+        @test length(get_dynamic_regimes(model; feasible=false)) == 1
+        infeasible = only(get_dynamic_regimes(model; feasible=false))
         @test isempty(get_polyhedron(infeasible; chart=:wKk))
     end
 

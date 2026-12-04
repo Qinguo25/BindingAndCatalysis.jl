@@ -91,7 +91,6 @@ end
 
 @testset "BNC Analysis Constraints" begin
     model = minimal_catalysis_model()
-    match_regimes!(model)
 
     constraints = parameter_constraints(
         model; equalities=[:k1 => :k2], inequalities=[(:K, :<, :tS)]
@@ -104,7 +103,7 @@ end
     @test size(constraints.basis, 2) == length(wKk_symbol(model)) - 1
     @test !isempty(constraints.notes)
 
-    rgms = get_bnc_regimes(model)
+    rgms = get_dynamic_regimes(model)
     restricted = restrict_regimes(
         rgms, constraints; stable=nothing, singular=false, feasible=true, full_dim=nothing
     )
@@ -235,9 +234,8 @@ end
 @testset "Strict Dominance Under Parameter Restriction" begin
     B = BindingAndCatalysis
     model = _strict_ring_model(2)
-    match_regimes!(model; warn_singular_propagation=false)
     constraints = parameter_constraints(_strict_ring_chart(model))
-    regimes = get_bnc_regimes(model; feasible=true)
+    regimes = get_dynamic_regimes(model; feasible=true)
 
     closures = restrict_regimes(
         regimes,

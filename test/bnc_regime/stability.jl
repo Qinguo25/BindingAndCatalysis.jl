@@ -32,8 +32,7 @@
     ) === missing
 
     model = minimal_catalysis_model()
-    match_regimes!(model; warn_singular_propagation=false)
-    rgm = first(get_bnc_regimes(model; feasible=nothing))
+    rgm = first(get_dynamic_regimes(model; feasible=nothing))
     bind_idx = get_idx(get_binding_regime(rgm))
     cat_idx = get_idx(get_catalysis_regime(rgm))
     @test isdefined(BindingAndCatalysis, :is_dstable)

@@ -139,9 +139,17 @@ This includes singular inner-affine propagation inconsistencies and counts of
 feasible, infeasible, singular, and nonsingular BNC regimes.
 """
 function bnc_regime_diagnostics(model::Bnc)
-    return get(
-        model._diagnostics, :bnc_regime_initialization, _empty_bnc_regime_diagnostics()
-    )
+    source = physical_binding(model)
+    return _with_regime_cache_lock(source) do
+        get(source._diagnostics, :bnc_regime_initialization, _empty_bnc_regime_diagnostics())
+    end
+end
+
+"""Initialization and singular-propagation diagnostics for the optional dynamic regime catalog."""
+function dynamic_regime_diagnostics(model::Bnc)
+    return _with_regime_cache_lock(model) do
+        get(model._diagnostics, :dynamic_regime_initialization, _empty_bnc_regime_diagnostics())
+    end
 end
 
 @inline _bind_regimes(model::Bnc) =
@@ -210,7 +218,7 @@ end
 @inline _bind_regimes_perms(args...; kwargs...) =
     getfield.(_bind_regimes_data(args...; kwargs...), :perm)
 @inline _catalysis_regimes_perms(args...; kwargs...) =
-    getfield.(_catalysis_regimes_data(args...; kwargs...), :perm)
+    Vector{Int}[r.perm for r in _catalysis_regimes_data(args...; kwargs...)]
 
 @inline _bind_regimes_asymptotic_flag(args...; kwargs...) =
     getfield.(_bind_regimes_data(args...; kwargs...), :is_asymptotic)
@@ -309,7 +317,7 @@ function ensure_regime_data!(rgm::CatalysisRegime; affine::Bool=true, conditions
 end
 
 function ensure_regime_data!(rgm::BncRegime; affine::Bool=true, conditions::Bool=true)
-    ensure_bnc_regimes!(get_binding_network(rgm))
+    _match_dynamic_regimes!(get_binding_network(rgm))
     return nothing
 end
 
@@ -372,13 +380,20 @@ function get_bnc_regime(rgm::BncRegime; kwargs...)::BncRegime
     return rgm
 end
 
-function get_bnc_regime(model::Bnc, bind, cat; check::Bool=false)
-    _dynamic_catalysis(get_catalysis_network(model))
-    ensure_bnc_regimes!(model)
-    idx = get_bnc_idx(model, bind, cat; check=check)
-    rgm = model.BncRegimes[idx]
-    return rgm
+function _dynamic_bnc_regimes_data(model::Bnc)
+    _match_dynamic_regimes!(model)
+    return model.catalysis.matched_regimes::Vector{BncRegime}
 end
+
+"""Matched binding/flux regime in the optional qcat chart's Cartesian index space."""
+get_dynamic_regime(model::Bnc, idx::Integer; kwargs...) = _dynamic_bnc_regimes_data(model)[idx]
+get_dynamic_regime(rgm::BncRegime; kwargs...) = rgm
+function get_dynamic_regime(model::Bnc, bind, cat; check::Bool=false)
+    regimes = _dynamic_bnc_regimes_data(model)
+    return regimes[get_bnc_idx(model, bind, cat; check)]
+end
+get_bnc_regime(model::Bnc, bind, cat; kwargs...) = get_dynamic_regime(model, bind, cat; kwargs...)
+
 function get_bnc_regime(model::Bnc, idx::Integer; kwargs...)
     ensure_bnc_regimes!(model)
     return model.BncRegimes[idx]
@@ -712,6 +727,14 @@ function get_bnc_regimes(
     rgms = isnothing(rgms) ? _bnc_regimes_data(bn) : get_bnc_regime.(Ref(model), rgms)
     return get_bnc_regimes(rgms; kwargs...)
 end
+
+"""Matched regimes of the optional dynamic qcat chart, with Cartesian indices independent of the physical catalog."""
+function get_dynamic_regimes(model::AbstractBnc, ids::Union{Nothing,AbstractArray}=nothing; kwargs...)
+    regimes = _dynamic_bnc_regimes_data(get_binding_network(model))
+    return get_bnc_regimes(isnothing(ids) ? regimes : regimes[ids]; kwargs...)
+end
+get_dynamic_regimes(regimes::AbstractArray{<:BncRegime}; kwargs...) =
+    get_bnc_regimes(regimes; kwargs...)
 
 function n_bnc_regimes(model::Bnc; feasible::Union{Bool, Nothing}=true, kwargs...)
     return length(get_bnc_regimes(model; feasible=feasible, kwargs...))

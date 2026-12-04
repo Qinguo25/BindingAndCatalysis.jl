@@ -39,6 +39,24 @@ end
     end
 end
 
+@testset "Physical regime cache survives dynamic chart initialization" begin
+    model = minimal_catalysis_model()
+    physical_cell = first(get_bnc_regimes(model))
+    physical_cache = model.BncRegimes
+    physical_diagnostics = bnc_regime_diagnostics(model)
+    @test physical_diagnostics.initialized
+    @test isnothing(model.BindRegimes)
+
+    ensure_binding_regimes!(model)
+    @test model.BncRegimes === physical_cache
+    dynamic_cell = first(get_dynamic_regimes(model))
+    @test model.BncRegimes === physical_cache
+    @test bnc_regime_diagnostics(model) === physical_diagnostics
+    @test dynamic_regime_diagnostics(model).initialized
+    @test get_bnc_regime(model, get_idx(physical_cell)) === physical_cell
+    @test get_dynamic_regime(model, get_idx(dynamic_cell)) === dynamic_cell
+end
+
 @testset "Concurrent Lazy Regime Cache Initialization" begin
     if Threads.nthreads() > 1
         n_tasks = 4
@@ -67,5 +85,34 @@ end
             bnc_ok[i] = n_bnc_regimes(bnc_model) > 0
         end
         @test all(bnc_ok)
+    end
+end
+
+@testset "Concurrent physical and dynamic regime catalogs" begin
+    if Threads.nthreads() > 1
+        # Both catalog builders enter through their public getters on a fresh model.
+        model = minimal_catalysis_model()
+        ready = Channel{Nothing}(2)
+        start = Base.Event()
+        function first_cell(get_catalog)
+            put!(ready, nothing)
+            wait(start)
+            return first(get_catalog(model))
+        end
+        physical_task = Threads.@spawn first_cell(get_bnc_regimes)
+        dynamic_task = Threads.@spawn first_cell(get_dynamic_regimes)
+        take!(ready)
+        take!(ready)
+        notify(start)
+        physical_cell, dynamic_cell = fetch(physical_task), fetch(dynamic_task)
+
+        # Check the published caches before any getter can rebuild or reattach one.
+        @test model.BncRegimes === physical_binding(model).BncRegimes
+        @test bnc_regime_diagnostics(model).initialized
+        @test dynamic_regime_diagnostics(model).initialized
+        @test model.BncRegimes[get_idx(physical_cell)] === physical_cell
+        @test get_catalysis_network(model).matched_regimes[get_idx(dynamic_cell)] === dynamic_cell
+        @test get_bnc_regime(model, get_idx(physical_cell)) === physical_cell
+        @test get_dynamic_regime(model, get_idx(dynamic_cell)) === dynamic_cell
     end
 end

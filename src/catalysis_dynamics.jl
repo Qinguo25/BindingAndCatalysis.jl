@@ -157,7 +157,7 @@ function qcat_traj_cat(
         ),
     )
 
-    u0 = input === :log ? Vector{Float64}(logqcat0) : log10.(Float64.(logqcat0))
+    u0 = input === :log ? Vector{Float64}(logqcat0) : log10.(Vector{Float64}(logqcat0))
     length(u0) == cn.r_v || throw(ArgumentError("logqcat0 length must be $(cn.r_v)."))
 
     logv = Vector{Float64}(undef, cn.n_v)
@@ -167,6 +167,7 @@ function qcat_traj_cat(
     last_logx = Ref{Union{Nothing, Vector{Float64}}}(nothing)
 
     function rhs!(du, u, _, t)
+        isempty(du) && return nothing
         current_logwKk = _logwKk_at(logwKk, t; input_logspace=(input === :log))
         logqK = _logqK_from_logqcat_logwKk(model, u, current_logwKk)
         logx = _direct_logx_checked(
@@ -364,7 +365,7 @@ function _initial_logqcat(
             throw(ArgumentError("Provide exactly one of `logqcat0` or `qcat0`."))
         logqcat = Vector{Float64}(default_logqcat0)
     elseif provided == 1
-        logqcat = isnothing(logqcat0) ? log10.(Float64.(qcat0)) : Vector{Float64}(logqcat0)
+        logqcat = isnothing(logqcat0) ? log10.(Vector{Float64}(qcat0)) : Vector{Float64}(logqcat0)
     else
         throw(ArgumentError("Provide exactly one of `logqcat0` or `qcat0`."))
     end
@@ -378,7 +379,17 @@ end
 """
     simulate_catalysis_trajectory(model; logqcat0, logwKk, tspan, kwargs...) -> NamedTuple
 
-High-level reduced catalysis trajectory wrapper. Parameters can be supplied as a
+Pass `x0` (species) or `q0` (original binding totals), fixed rates `k`, and
+`tspan` for a physical trajectory, with or without a dynamic `qcat` chart.
+Concentrations, rates, and additions are linear. With `q0`, supply `K`; with
+`x0`, `K` defaults to the binding constants of that state. Supplying `K`
+with `x0` first equilibrates its totals at those constants. Each pair in
+`total_steps=[time => Δq, ...]` adds to the original total pools and immediately
+re-equilibrates at the same `K`. Event times occur twice, before and after the
+addition. Results include `x`, `logx`, `q`, and `logq` in the original species
+and total orders, with columns indexed by `t`.
+
+With `qcat0` or `logqcat0`, integrate in the explicit dynamic chart. Parameters can be supplied as a
 fixed vector or a function of time, either in combined `wKk` form or split into
 `w`, `K`, and reduced `k` blocks:
 
@@ -395,6 +406,9 @@ throws instead of returning a trajectory with successful diagnostics.
 """
 function simulate_catalysis_trajectory(
     model::Bnc;
+    x0=nothing,
+    q0=nothing,
+    total_steps=(),
     logqcat0=nothing,
     qcat0=nothing,
     logwKk=nothing,
@@ -414,6 +428,15 @@ function simulate_catalysis_trajectory(
     have_catalysis(model) || throw(ArgumentError("model has no catalysis data."))
     isnothing(tspan) && throw(ArgumentError("`tspan` is required."))
     output = _resolve_space_mode(output, output_logspace, :output_logspace)
+    if !isnothing(x0) || !isnothing(q0)
+        all(isnothing, (qcat0, logqcat0, w, logw, wKk, logwKk)) || throw(ArgumentError(
+            "With x0 or q0, use fixed K and k, and specify changes in original totals via total_steps.",
+        ))
+        return _physical_trajectory(
+            model, x0, q0, K, logK, k, logk, tspan; total_steps, output, maxiters, kwargs...
+        )
+    end
+    isempty(total_steps) || throw(ArgumentError("Pass x0 or q0 with total_steps."))
     logqcat = _initial_logqcat(model; logqcat0=logqcat0, qcat0=qcat0)
     logwKk_fun = _logwKk_source(
         model; logwKk=logwKk, wKk=wKk, logw=logw, w=w, logK=logK, K=K, logk=logk, k=k
@@ -569,21 +592,25 @@ end
 """
     get_catalysis_param(model, k) -> TimecurveParam
 
-Build cached buffers used by the full `log(x)` catalysis ODE.
+Build buffers for the full species ODE in the original physical coordinates.
 """
 function get_catalysis_param(model::Bnc, k)
-    @assert have_catalysis(model) "Should fill catalysis data first"
-    helper = _integration_helper!(model)
-    cn = _dynamic_catalysis(get_catalysis_network(model))
-    logk = _old_logk_from_logk(cn, log10.(Float64.(k)))
-    x_scaled = Vector{Float64}(undef, model.n)
-    q_scaled = Vector{Float64}(undef, model.d)
-    logv = Vector{Float64}(undef, cn.n_v)
-    v_scaled = Vector{Float64}(undef, cn.n_v)
-    qdot_scaled = Vector{Float64}(undef, cn.r_v)
-    rhs = zeros(Float64, model.n)
+    cn = _steady_catalysis(model)
+    bn = cn.bn
+    helper = _integration_helper!(bn)
+    length(k) == size(cn.F, 2) || throw(DimensionMismatch(
+        "Expected $(size(cn.F, 2)) independent rates in k_symbol order.",
+    ))
+    all(v -> isfinite(v) && v > 0, k) || throw(ArgumentError("k must be positive and finite."))
+    logk = cn.F * log10.(Float64.(k)) + Float64.(cn.F0)
+    x_scaled = Vector{Float64}(undef, bn.n)
+    q_scaled = Vector{Float64}(undef, bn.d)
+    logv = Vector{Float64}(undef, size(cn.Γ, 2))
+    v_scaled = similar(logv)
+    qdot_scaled = similar(q_scaled)
+    rhs = zeros(Float64, bn.n)
     M = copy(helper._LN_sparse)
-    M_lu = lu(M)
+    M_lu = lu(M; check=false)
     M_top = @view M.nzval[helper._LN_top_idx]
     return TimecurveParam(
         logk, x_scaled, q_scaled, logv, v_scaled, qdot_scaled, rhs, M, M_lu, M_top
@@ -596,20 +623,23 @@ end
 Return the in-place RHS used by `catalysis_logx`.
 """
 function get_catalysis_ode(model::Bnc)
-    @assert have_catalysis(model) "Should fill catalysis data first"
-    helper = _integration_helper!(model)
-    cn = _dynamic_catalysis(get_catalysis_network(model))
+    cn = _steady_catalysis(model)
+    bn = cn.bn
+    helper = _integration_helper!(bn)
     L_nzval = Float64.(helper._LN_sparse.nzval[helper._LN_top_idx])
 
     function f(du, u, p::TimecurveParam, t)
         (; logk, x_scaled, q_scaled, logv, v_scaled, qdot_scaled, rhs, M, M_lu, M_top) = p
-
-        mul!(logv, cn._Π_sparse, u)
+        if isempty(logv)
+            fill!(du, 0.0)
+            return nothing
+        end
+        mul!(logv, cn.Π, u)
         logv .+= logk
 
         u_shift = maximum(u)
         @. x_scaled = exp10(u - u_shift)
-        mul!(q_scaled, model.L, x_scaled)
+        mul!(q_scaled, bn.L, x_scaled)
         @. q_scaled = max(q_scaled, 1e-300)
         @. M_top = L_nzval * x_scaled[helper._LN_top_cols] / q_scaled[helper._LN_top_rows]
 
@@ -618,11 +648,11 @@ function get_catalysis_ode(model::Bnc)
 
         v_shift = maximum(logv)
         @. v_scaled = exp10(logv - v_shift)
-        mul!(qdot_scaled, cn.S, v_scaled)
+        mul!(qdot_scaled, cn.Γ, v_scaled)
 
         fill!(rhs, 0.0)
         scale = exp10(v_shift - u_shift) / log(10.0)
-        @views @. rhs[1:(cn.r_v)] = scale * qdot_scaled / q_scaled[1:(cn.r_v)]
+        @views @. rhs[1:bn.d] = scale * qdot_scaled / q_scaled
 
         ldiv!(du, M_lu, rhs)
         any(!isfinite, du) && error("Catalysis ODE produced non-finite du at t=$t.")
@@ -636,19 +666,93 @@ end
 Solve the full catalysis ODE system in log-space species coordinates.
 """
 function catalysis_logx(
-    Bnc::Bnc,
+    model::Bnc,
     logx0::Vector{<:Real},
     tspan::Tuple{Real, Real};
     k::AbstractVector{<:Real},
     alg=nothing,
     reltol=1e-8,
     abstol=1e-9,
+    total_steps=(),
+    callback=nothing,
     kwargs...,
 )::ODESolution
-    p = get_catalysis_param(Bnc, k)
-    f = get_catalysis_ode(Bnc)
-    prob = ODE.ODEProblem(f, logx0, tspan, p)
-    return ODE.solve(
-        prob, isnothing(alg) ? ODE.Tsit5() : alg; reltol=reltol, abstol=abstol, kwargs...
-    )
+    bn = physical_binding(model)
+    length(logx0) == bn.n && all(isfinite, logx0) ||
+        throw(ArgumentError("logx0 must contain one finite value per species."))
+    p = get_catalysis_param(model, k)
+    f = get_catalysis_ode(model)
+    if !isempty(total_steps)
+        injection = _total_step_callback(bn, bn.N * logx0, tspan, total_steps)
+        callback = isnothing(callback) ? injection : CB.CallbackSet(injection, callback)
+    end
+    prob = ODE.ODEProblem(f, Float64.(logx0), tspan, p)
+    return ODE.solve(prob, isnothing(alg) ? ODE.Tsit5() : alg; reltol, abstol, callback, kwargs...)
+end
+
+function _equilibrate_totals(bn, q, logK, guess)
+    length(q) == bn.d && all(v -> isfinite(v) && v > 0, q) ||
+        throw(ArgumentError("Original totals must contain one positive finite value per pool."))
+    return qK2x(bn, [log10.(q); logK]; input=:log, output=:log, startlogx=guess,
+                startlogqK=x2qK(bn, guess; input=:log, output=:log))
+end
+
+function _total_step_callback(bn, logK, tspan, steps)
+    additions = Dict{Float64,Vector{Float64}}()
+    for (t, change) in steps
+        isfinite(t) && tspan[1] < t <= tspan[2] || throw(ArgumentError(
+            "Each total step must occur after the initial time and within tspan.",
+        ))
+        haskey(additions, t) && throw(ArgumentError("Combine additions at the same time into one Δq."))
+        length(change) == bn.d && all(isfinite, change) || throw(ArgumentError(
+            "Each Δq must have one finite linear increment per original binding total.",
+        ))
+        additions[t] = Float64.(change)
+    end
+    function inject!(integrator)
+        before = integrator.u
+        q = bn.L * exp10.(before) + additions[integrator.t]
+        integrator.u .= _equilibrate_totals(bn, q, logK, before)
+    end
+    return CB.PresetTimeCallback(sort!(collect(keys(additions))), inject!; save_positions=(true, true))
+end
+
+function _physical_trajectory(model, x0, q0, K, logK, k, logk, tspan;
+                              output, maxiters, kwargs...)
+    isnothing(x0) != isnothing(q0) || throw(ArgumentError("Pass exactly one of x0 and q0."))
+    cn = _steady_catalysis(model)
+    bn = cn.bn
+    logx = zeros(bn.n)
+    if !isnothing(x0)
+        length(x0) == bn.n && all(v -> isfinite(v) && v >= 0, x0) ||
+            throw(ArgumentError("x0 must contain one nonnegative finite concentration per species."))
+        q0 = bn.L * x0
+        all(>(0), x0) && (logx = log10.(Float64.(x0)))
+    end
+    implied_K = isnothing(K) && isnothing(logK) && !isnothing(x0) && all(>(0), x0)
+    if !implied_K
+        if isnothing(K) && isnothing(logK) && bn.r == 0
+            K = Float64[]
+        end
+        value, space, name = _exactly_one_parameter_pair(logK, K, :logK, :K)
+        value isa AbstractVector || throw(ArgumentError("Physical trajectories require fixed K."))
+        constants = _log_vector_at(value, tspan[1]; input=space, expected_len=bn.r, name)
+        all(isfinite, constants) || throw(ArgumentError("K must be positive and finite."))
+        logx = _equilibrate_totals(bn, q0, constants, logx)
+    end
+    nk = size(cn.F, 2)
+    isnothing(k) && isnothing(logk) && nk == 0 && (k = Float64[])
+    rates, space, name = _exactly_one_parameter_pair(logk, k, :logk, :k)
+    rates isa AbstractVector || throw(ArgumentError("Physical trajectories require fixed k."))
+    length(rates) == nk || throw(DimensionMismatch("Expected $nk values for $name."))
+    rates = Vector{Float64}(rates)
+    rates = space === :log ? exp10.(rates) : rates
+    sol = catalysis_logx(model, logx, tspan; k=rates, maxiters, kwargs...)
+    t = sol.t
+    logx = isempty(sol.u) ? zeros(bn.n, 0) : stack(sol.u)
+    x = exp10.(logx)
+    q = bn.L * x
+    states = output === :log ? sol.u : [exp10.(u) for u in sol.u]
+    diagnostics = _trajectory_diagnostics(sol, t, tspan, maxiters)
+    return (; t, x, logx, q, logq=log10.(q), states, output, diagnostics)
 end

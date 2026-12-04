@@ -376,14 +376,14 @@ end
 
 function get_mixed_regime(args...; kwargs...)
     (
-        _legacy_api_depwarn(:get_mixed_regime, :get_bnc_regime, :mixed); get_bnc_regime(
+        _legacy_api_depwarn(:get_mixed_regime, :get_dynamic_regime, :mixed); get_dynamic_regime(
             args...; kwargs...
         )
     )
 end
 function get_mixed_regimes(args...; kwargs...)
     (
-        _legacy_api_depwarn(:get_mixed_regimes, :get_bnc_regimes, :mixed); get_bnc_regimes(
+        _legacy_api_depwarn(:get_mixed_regimes, :get_dynamic_regimes, :mixed); get_dynamic_regimes(
             args...; kwargs...
         )
     )

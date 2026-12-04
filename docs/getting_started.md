@@ -141,15 +141,13 @@ catalytic = Bnc(
 )
 update_catalysis!(catalytic;
     Π=[1 0; 0 1], x_picked=[:C1, :C2],
-    Γ=[1 -1; -1 1], q_picked=[:qP, :qS], qcat=[:qP],
+    Γ=[1 -1; -1 1], q_picked=[:qP, :qS],
     k_sym=[:k1, :k2], v_sym=[:v1, :v2], w_sym=[:qTS],
 )
-q_symbol(catalytic)     # [:qP,:qTS,:qE]
-q_cat_symbol(catalytic) # [:qP]
+q_symbol(catalytic)    # [:qS,:qP,:qE]
 w_symbol(catalytic)    # [:qTS,:qE]
 wKk_symbol(catalytic)  # [:qTS,:qE,:K1,:K2,:k1,:k2]
 show_conservation(catalytic)
-show_reduced_catalysis_dynamics(catalytic)
 ```
 
 Before attachment, $qS=S+C_1$, $qP=P+C_2$, and $qE=E+C_1+C_2$.
@@ -159,12 +157,13 @@ its rows follow the same flux order. Thus this `Γ` means the two signed
 equations stated above.
 
 The conserved substrate total is $qTS=qS+qP=S+P+C_1+C_2$.
-Choosing `qcat=[:qP]` makes $qP$ the dynamic coordinate. At fixed $qTS$,
-$qS=qTS-qP$. The vector `w=[qTS,qE]` contains the new conservation law
-and the unaffected enzyme total. `w_sym=[:qTS]` names the new
-law; it does not remove the carried `qE`. Attaching catalysis can reorder and
-replace conservation rows. Read the resulting symbols and equations before
-building numeric vectors. The finite binding domain requires $0<qP<qTS$.
+Here `w=[qTS,qE]` collects the conserved substrate and enzyme totals.
+At fixed $qTS$, $qS=qTS-qP$ and a finite binding state requires $0<qP<qTS$.
+`get_bnc_regimes(catalytic)` enumerates steady states by dominance in these
+conserved totals and the flux balances. The optional `qcat` keyword selects
+coordinates for reduced dynamics. With a reduced chart, use
+`q_symbol(physical_binding(catalytic))` for the original total order. This
+view supports queries and solves. Apply definition updates to `catalytic`.
 
 For new networks, the [catalysis reference](user_guide.md#9-adding-catalysis)
 gives dimensions, defaults, and `F`/`F0` rate-sharing semantics.
@@ -178,9 +177,11 @@ residual $v_1-v_2$. A scalar bracket search over $0.01\le qP\le0.99$ gives
 $qP\simeq0.500000$ and $|v_1-v_2|<10^{-8}$. The finite species values are
 approximately $[0.454951,0.454951,0.00990195,0.0450490,0.0450490]$.
 
-The same script integrates from `qcat0=[0.1]` to time `100`; its checked output
-has `qcat` shape `(1,21)`, a final $qP$ near $0.5$, and
-`diagnostics.successful == diagnostics.reached_final_time == true`.
+The same script integrates from the original totals `q0=[0.9,0.1,0.1]`,
+with $qP=0.1$ initially and $qP$ near $0.5$ at time 100. Its `q` matrix
+has shape `(3,21)`. A second run starts at equilibrium and adds $0.2$ to $qS$
+at time 1. Before and after the addition, $qP$ and $qE$ agree and the binding
+species re-equilibrate at the new totals.
 The residual check establishes the steady state; reaching a requested final
 time alone establishes only trajectory completion.
 
@@ -212,7 +213,7 @@ julia --project=. --threads=1 docs/examples/linear_control.jl
 | `binding_simo.jl` | Two candidate, feasible, and generic paths; two-output RO matrices `(2,2)` and `(3,2)`; finite sweep `(3,13)` |
 | `constrained_measure.jl` | One-region finite fraction about `0.68` in the checked seeded run; sampling error about `0.013`; inspect its status and interval |
 | `fiber_geometry.jl` | Ambient/fiber/base dimensions `(3,2,1)`; a point `[0,-1,-1]` in the prescribed fiber |
-| `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; successful `(1,21)` trajectory; species map `(5,6)` and composed flux map `(2,6)` |
+| `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; physical totals trajectory `(3,21)`, a substrate step, and species map `(5,6)` |
 | `steady_state_fluxes.jl` | Two regimes for $A⇌B$ with $C$ conserved, distinguished by the larger contribution to $A+B$ |
 | `linear_control.jl` | Matrix shapes `(1,1)`, `(1,6)`, `(5,1)`, `(5,6)`; doubling the timescale halves `A,B`, preserves DC gain, and satisfies the Gramian equation |
 

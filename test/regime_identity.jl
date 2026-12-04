@@ -1,6 +1,5 @@
 @testset "Immutable Regime And Path Identities" begin
     model = minimal_catalysis_model()
-    match_regimes!(model; warn_singular_propagation=false)
 
     binding_perms = get_binding_perms(model)
     binding_perm = copy(first(binding_perms))
@@ -90,11 +89,11 @@
         @test catalysis_dict[Tuple(catalysis_original)] == catalysis_idx
     end
 
-    bnc_regime = first(get_bnc_regimes(model))
+    bnc_regime = first(get_dynamic_regimes(model))
     binding_snapshot, catalysis_snapshot = get_perm(bnc_regime)
     @test binding_snapshot !== bnc_regime.bind_rgm.perm
     @test catalysis_snapshot !== bnc_regime.catalysis_rgm.perm
-    collection_binding_snapshot, collection_catalysis_snapshot = first(get_bnc_perms(model))
+    collection_binding_snapshot, collection_catalysis_snapshot = first(get_bnc_perms(get_dynamic_regimes(model)))
     @test collection_binding_snapshot !== bnc_regime.bind_rgm.perm
     @test collection_catalysis_snapshot !== bnc_regime.catalysis_rgm.perm
     binding_snapshot[1] += 10_000
@@ -140,16 +139,16 @@ end
     model = Bnc(; N=[1 1 -1 0; 0 1 1 -1],
         L=[1 0 1 1; 0 1 1 2])
     update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0; 0 1 0 0], q_picked=[1], qcat=[1])
-    catalog = get_bnc_regimes(model; feasible=nothing)
+    catalog = get_dynamic_regimes(model; feasible=nothing)
     expected_true = filter(rgm -> all(is_asymptotic(rgm)), catalog)
     expected_false = filter(rgm -> !all(is_asymptotic(rgm)), catalog)
     @test !isempty(expected_true)
     @test !isempty(expected_false)
     for state in (true, false)
         expected = state ? expected_true : expected_false
-        actual = get_bnc_regimes(model; feasible=nothing, asymptotic=state)
+        actual = get_dynamic_regimes(model; feasible=nothing, asymptotic=state)
         @test get_idx.(actual) == get_idx.(expected)
-        @test get_bnc_indices(model; feasible=nothing, asymptotic=state) == get_idx.(expected)
+        @test get_bnc_indices(catalog; feasible=nothing, asymptotic=state) == get_idx.(expected)
     end
 end
 
@@ -178,22 +177,21 @@ end
 
 @testset "BNC Assignment Uses Global Regime Identity" begin
     model = minimal_catalysis_model()
-    match_regimes!(model; warn_singular_propagation=false)
-    all_regimes = get_bnc_regimes(model; feasible=nothing)
+    all_regimes = get_dynamic_regimes(model; feasible=nothing)
     @test length(all_regimes) >= 2
 
     first_regime = all_regimes[1]
     original_feasibility = first_regime.is_feasible
     try
         first_regime.is_feasible = false
-        candidates = get_bnc_regimes(model)
+        candidates = get_dynamic_regimes(model)
         expected = first(candidates)
         logwKk = zeros(length(wKk_symbol(model)))
         C, C0, nullity = get_C_C0_nullity_wKk(expected)
 
         @test get_idx(expected) > 1
         @test BindingAndCatalysis.condition_contains(C, C0, nullity, logwKk)
-        @test assign_bnc_regime_wKk(model, logwKk) == get_idx(expected)
+        @test assign_dynamic_regime_wKk(model, logwKk) == get_idx(expected)
     finally
         first_regime.is_feasible = original_feasibility
     end

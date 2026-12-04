@@ -149,6 +149,7 @@ get_bnc_idx(rgm::SteadyStateRegime) = rgm.idx
 get_idx(rgm::SteadyStateRegime) = rgm.idx
 get_bnc_perm(rgm::SteadyStateRegime) = (copy(rgm.w_perm), vcat(rgm.flux_pos, rgm.flux_neg))
 get_fixed_point_perm(rgm::SteadyStateRegime) = get_bnc_perm(rgm)
+get_perm(rgm::SteadyStateRegime) = get_bnc_perm(rgm)
 get_binding_network(rgm::SteadyStateRegime) = rgm.network.bn
 get_catalysis_network(rgm::SteadyStateRegime) = rgm.network
 is_feasible(::SteadyStateRegime) = true
@@ -162,3 +163,6 @@ function get_bnc_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing
     isnothing(stable) || throw(ArgumentError("Dynamical stability is unavailable for steady-state regimes."))
     return filter(_get_filter(; kwargs...), rgms)
 end
+
+n_bnc_regimes(regimes::AbstractVector{SteadyStateRegime}; kwargs...) =
+    length(get_bnc_regimes(regimes; kwargs...))

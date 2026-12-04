@@ -68,9 +68,10 @@ Responsibilities:
 
 - Store sparse `L` and `N` matrices.
 - Store `x_sym`, `q_sym`, `K_sym`, and catalysis-related symbols.
-- Store the attached catalytic definition for dynamics or steady-state analysis.
-- Cache `BindRegimes`, `BncRegimes`, and the binding regime graph. Attached
-  `CatalysisData` owns the catalysis graph; Bnc regime graphs are ephemeral.
+- Store the physical catalytic definition and the optional dynamical chart.
+- Cache the binding catalog, the physical steady-state catalog in `BncRegimes`,
+  and the binding graph. An explicit chart also caches its matched dynamic
+  regimes and its catalysis graph. The matched-regime graph is built on demand.
 - Cache numerical integration helpers and low-rank matrix helpers.
 
 Some fields still use legacy names, such as `vertices_graph` and
@@ -137,12 +138,11 @@ The steady-state balance-row count is exposed as
 `balance_equality_count(rgm)`. It is not a matrix-kernel nullity, so
 `get_nullity` is reserved for binding and Bnc regimes.
 
-Attaching catalysis with explicit `qcat` is a model-changing operation: `update_catalysis!` may
-reorder or replace the parent `Bnc.L` rows and `q_sym`, then clears the model's
-binding/Bnc-derived caches. Previously returned regimes, graphs, classifiers,
-and `SIMOPaths` are not generation-checked and must be discarded after this
-update. Repeated attachment/replacement semantics are not currently guaranteed
-by a dedicated regression test.
+The physical definition retains the original binding totals, selected reaction
+columns and the resulting conservation matrix. With explicit `qcat`, the
+binding-coordinate view uses `[qcat; w]`; the physical definition still
+uses the original totals. A successful `update_catalysis!` invalidates
+previously returned regimes, graphs, classifiers and `SIMOPaths`.
 
 ### `BncRegime`
 
@@ -224,9 +224,9 @@ $$
 $$
 
 `q_picked` names the input rows of `Γ` and may be omitted for a full
-matrix in binding-total order. Omitting `qcat` selects steady-state analysis
-in the original binding coordinates. The selected columns of `Γ` determine
-the conserved totals `w`. Every nonzero row supplies a balance after dominance
+matrix in the original binding-total order. The selected columns of `Γ`
+determine the conserved totals `w` for every chart. Every nonzero original row
+supplies a balance after dominance
 selection. A one-sided row rules out a positive steady state. Regimes select
 a unique dominant species in each conserved total and a unique flux on each
 side of each balance. Structural ties can leave the catalog empty even when
@@ -234,8 +234,9 @@ a finite positive steady state exists. `active_fluxes` selects original columns
 by index or flux name, defaults to all columns, and accepts an empty selection
 for the binding-only limit.
 
-With explicit `qcat`, its ordered independent rows form `S`, and the
-induced conserved combinations and unaffected totals form `w`.
+Explicit `qcat` selects independent rows of this active stoichiometric
+matrix to form `S`. The chart uses the same conserved totals, fluxes and
+rate-parameter order as the physical definition.
 The reduced dynamics are
 
 $$
@@ -244,10 +245,21 @@ $$
 
 ### Binding-Catalysis Fixed-Point Layer
 
-A Binding-Catalysis fixed-point regime is determined by both a binding chart
-and a catalysis chart. Regular Bnc regimes produce `log(w,K,k) -> log x`, and
-then expressions for `q_cat` and `v`. Singular and high-nullity Bnc regimes
-retain consistency conditions and any computable local data.
+`get_bnc_regimes(model)` enumerates `SteadyStateRegime` objects for the
+active physical reactions. Each cell is labelled by a dominant species in
+each `w` row and the positive and negative winning flux in each active
+balance. Both the labels and the ordering of `(w,K,k)` are independent of
+the choice of `qcat`. The species equations can be rectangular. A regular
+cell gives an affine species map on its compatible parameter domain.
+Singular cells retain the projected parameter conditions.
+
+With explicit `qcat`, `get_dynamic_regimes(model)` returns the separate
+`BncRegime` catalog, pairing full binding charts with independent-row
+catalysis charts. Its `qcat` dominance boundaries can split a physical cell.
+Additional physical balance rows can also restrict a dynamic cell. Its IDs,
+including the result of `get_bnc_index(model, bind, cat)`, index the existing graph, stability, linear
+control and restricted-region routines. Regular dynamic cells yield
+expressions for `x`, `qcat` and `v`.
 
 `get_affine_wKk2v` composes `get_affine_wKk2xk` with
 `get_affine_xk2v(get_catalysis_regime(rgm))`, reusing the existing species-map
@@ -353,7 +365,7 @@ threshold semantics through `threshold_scale`.
 `hbd_source(rgm)` and `get_H_bd_info(rgm)` expose whether the BNC dynamic
 derivative came from exact regime derivatives or numerical binding derivatives.
 This provenance is important for singular binding regimes. Note that
-`get_bnc_regimes(...; singular=false)` filters BNC nullity; it does not imply
+`get_dynamic_regimes(...; singular=false)` filters matched-regime nullity; it does not imply
 that the underlying binding derivative was exact.
 
 ### Constrained Regime Analysis Layer
@@ -484,13 +496,10 @@ full-dimensional restricted BNC closures; `full_dim_regimes` remains its
 backward-compatible alias. Stable counts, pair intersections, and stable-count
 R-index fields also use the mode-appropriate strict filter.
 
-`bnc_regime_diagnostics(model)` reports BNC initialization diagnostics after
-`match_regimes!`, including singular inner-affine propagation inconsistencies.
-Those inconsistencies are scoped to singular `nlt == 1` regimes and do not
-change nonsingular BNC regimes. Report scripts that later filter
-`singular=false` can call
-`match_regimes!(model; warn_singular_propagation=false)` and inspect the
-diagnostics explicitly.
+`bnc_regime_diagnostics(model)` reports on the physical steady-state catalog.
+`dynamic_regime_diagnostics(model)` reports on construction of the matched
+dynamic catalog, including inconsistent singular inner-affine directions and
+the counts of feasible and infeasible Cartesian pairs.
 
 ### `RegimeAnalysis` ownership and lifecycle
 
@@ -498,7 +507,9 @@ diagnostics explicitly.
 family, eagerly computed `RestrictedRegime` snapshots, and a numerical cache.
 Original regime IDs survive restriction; `analysis[id]` selects by that source
 ID, rather than by position in a filtered vector. Supported high-level
-coordinate families are binding `:qK` and BNC `:wKk`. The lower-level
+coordinate families are binding `:qK` and dynamic matched regimes in `:wKk`.
+To measure physical steady-state cells, pass their `get_polyhedron(r; chart=:wKk)`
+regions directly to `calc_R`. The lower-level
 restriction API also has `:qKk` support.
 
 `analyze_regimes` accepts a `Bnc`, binding/BNC/catalysis regime, or the
@@ -532,10 +543,14 @@ get_catalysis_regimes(model; asymptotic=nothing)
 get_catalysis_indices(model; asymptotic=nothing)
 get_catalysis_perms(model; asymptotic=nothing)
 
-get_bnc_regime(model, bind, cat)
-get_bnc_regimes(model; feasible=true, stable=nothing)
-get_bnc_indices(model; feasible=true, stable=nothing)
-get_bnc_perms(model; feasible=true, stable=nothing)
+get_bnc_regime(model, id)
+get_bnc_regimes(model; singular=nothing)
+get_bnc_indices(model; singular=nothing)
+get_bnc_perms(model; singular=nothing)
+
+get_dynamic_regime(model, id)
+get_dynamic_regime(model, bind, cat)
+get_dynamic_regimes(model; feasible=true, stable=nothing)
 ```
 
 `get_regime(...)` is only a binding-regime convenience alias. It is not a
@@ -643,7 +658,8 @@ They define the cache boundaries behind public getters:
 
 - `ensure_binding_regimes!` calls `find_all_regimes!`.
 - `ensure_catalysis_regimes!` calls `find_catalysis_regimes!`.
-- `ensure_bnc_regimes!` calls `match_regimes!`.
+- `ensure_bnc_regimes!` calls `match_regimes!` for the physical catalog.
+- `get_dynamic_regimes` builds matched dynamic cells on the explicit chart.
 - `ensure_regime_data!` materializes affine maps and conditions.
 
 Maintenance rules:
@@ -736,8 +752,8 @@ same graph. Neither API has a `full` mode; supplying the retired keyword raises
 a migration error that tells the caller to remove it.
 
 `get_catalysis_regimes_graph!` caches the catalysis graph on `CatalysisData`.
-`get_bnc_regimes_graph!` is different: it creates and returns a new graph on
-every call. With a nontrivial catalysis `F/F0` map, it builds feasible xk
+`get_bnc_regimes_graph!` builds the explicit chart's matched-regime graph
+on each call. Node IDs are resolved by `get_dynamic_regime(model, id)`. With a nontrivial catalysis `F/F0` map, it builds feasible xk
 polyhedra and tests all candidate node pairs for codimension-one intersection,
 so that branch contains an explicit quadratic pair loop.
 CDD supplies the discovered interface geometry. Before chart conversion,
@@ -775,8 +791,11 @@ that regime.
 `assign_regime_x_index` uses x-space dominance logic. `assign_regime_qK_index`
 with `x=...` first maps through `x2qK`.
 
-`assign_bnc_regime_wKk` returns the matched `BncRegime`'s global cached index.
-Filtering infeasible regimes does not renumber this identity.
+`assign_bnc_regime_wKk` returns the ID of the first physical steady-state
+cell containing the parameter point, with `max_nullity` referring to the
+species solution. `assign_dynamic_regime_wKk` uses the explicit matched
+catalog and filters on parameter equalities. Both return zero when no cell
+matches.
 
 ## qK <-> x Numerical Layer
 
@@ -821,16 +840,25 @@ layer:
 - `catalysis_logx`: full x-space catalysis ODE in log coordinates;
 - `qcat_traj_cat`: lower-level reduced qcat ODE returning `(t, states)`;
 - `trajectory_matrix`: conversion from saved state vectors to a plotting matrix;
-- `simulate_catalysis_trajectory`: high-level reduced trajectory wrapper with
-  matrix-shaped `logqcat`/`qcat` output and solver diagnostics;
+- `simulate_catalysis_trajectory`: physical trajectories from `x0` or `q0`,
+  and reduced trajectories from explicit-chart `logqcat0` or `qcat0`;
 - `simulate_adaptation`: adaptation-circuit convenience wrapper built on top of
   `simulate_catalysis_trajectory`.
 
-The general package-level API should be `simulate_catalysis_trajectory`. It
-accepts either combined `logwKk`/`wKk` values or split `w`, `K`, and reduced `k`
-blocks. Each parameter source can be a fixed vector or a function of time.
-Project-specific adaptation diagnostics should stay in wrappers or examples
-unless the quantity has a model-independent definition.
+The physical trajectory integrates in log-species coordinates with the original
+total derivatives `Γ*v` and fixed binding constants. `physical_binding(model)`
+provides the original binding coordinates. An explicit chart lends its physical
+binding view for queries and solves. Catalytic definition changes go through
+the owning model's `update_catalysis!`. Linear species `x0`
+supply `q0=L*x0`; when `K` is specified, these pools equilibrate before
+integration. Linear `q0` is interpreted in the original binding-total
+order. A scheduled `time => Δq` in `total_steps` adds a signed amount to
+those pools. At that time the solver re-equilibrates at the same `K` and
+saves both sides of the jump. Returned `q` and `x` are physical totals and
+species in their original orders for every choice of `qcat`.
+
+The reduced-coordinate entry accepts combined `logwKk`/`wKk` or split
+`w`, `K`, and independent `k`. Parameter sources may vary with time.
 
 `simulate_catalysis_trajectory(...).diagnostics` records the solver `retcode`,
 whether the integration was successful, whether it reached the requested final
@@ -1223,7 +1251,7 @@ files that depend on methods loaded later.
 - `src/BncRegime.jl`: Bnc regime matching, fixed-point conditions, stability.
 - `src/steady_state_catalysis.jl`: active fluxes and their conserved totals.
 - `src/steady_state_regimes.jl`: joint dominance choices, species maps, and
-  parameter conditions for steady-state-only regimes.
+  parameter conditions for physical steady-state regimes.
 - `src/BncControl.jl`: BNC linear control models, control metrics,
   steady-state invariance, input responsiveness, and H_bd provenance helpers.
 

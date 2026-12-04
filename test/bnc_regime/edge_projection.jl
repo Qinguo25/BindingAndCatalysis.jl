@@ -90,7 +90,7 @@ end
     original_c = Rational{Int}[0, 0, 0, 1, -1, 0, 0]
     original_c0 = -exact_log10(2)
     recovered = B._original_xk_bnc_interface(
-        model.BncRegimes[8], -3 .* Float64.(original_c), -3 * Float64(original_c0)
+        get_dynamic_regime(model, 8), -3 .* Float64.(original_c), -3 * Float64(original_c0)
     )
     @test recovered !== nothing
     if !isnothing(recovered)
@@ -127,11 +127,11 @@ end
             @test A * source_tangents == zeros(Rational{Int}, 2, 5)
             for index in (from, to)
                 _test_affine_interface(
-                    B._xk_to_wKk_edge(source_c, source_c0, model.BncRegimes[index]),
+                    B._xk_to_wKk_edge(source_c, source_c0, get_dynamic_regime(model, index)),
                     expected,
                     zero(ExactLogExpr),
                 )
-                M, M0 = _projection_test_forward_map(model, model.BncRegimes[index])
+                M, M0 = _projection_test_forward_map(model, get_dynamic_regime(model, index))
                 target_point = M * source_point + M0
                 target_tangents = M * source_tangents
                 @test iszero(dot(expected, target_point))
@@ -145,7 +145,7 @@ end
                         # Varying log(D) keeps flux balance but leaves the
                         # source facet. Forward substitution through the regular
                         # endpoint must preserve this oriented edge's side.
-                        @test get_nullity(model.BncRegimes[index]) == 0
+                        @test get_nullity(get_dynamic_regime(model, index)) == 0
                         @test !iszero(source_c[5])
                         @test dot(c, M[:, 5]) / source_c[5] > 0
                     end
@@ -156,14 +156,14 @@ end
 
     # These two singular regimes share S2 = C1. Their common image needs
     # qE1 = qS AND k1 = kr, so a single wKk hyperplane cannot encode it.
-    @test get_nullity(model.BncRegimes[5]) == 1
-    @test get_nullity(model.BncRegimes[8]) == 1
+    @test get_nullity(get_dynamic_regime(model, 5)) == 1
+    @test get_nullity(get_dynamic_regime(model, 8)) == 1
     singular_edge = _projection_test_edge(graph, 5, 8)
     @test B._edge_interface(graph, singular_edge, :xk) !== nothing
     @test B._edge_interface(graph, singular_edge, :wKk) === nothing
     source_c, source_c0 = B._edge_interface(graph, singular_edge, :xk)
     for index in (5, 8)
-        @test B._xk_to_wKk_edge(source_c, source_c0, model.BncRegimes[index]) === nothing
+        @test B._xk_to_wKk_edge(source_c, source_c0, get_dynamic_regime(model, index)) === nothing
     end
 
     # D + 7 log(k1) + log(11) = 0 intersects every compatible free fiber.
@@ -171,14 +171,14 @@ end
     transverse = sparsevec([5, 6], Rational{Int}[1, 7], 7)
     for (index, expected) in ((5, expectations[1][3]), (8, expectations[2][3]))
         _test_affine_interface(
-            B._xk_to_wKk_edge(transverse, exact_log10(11), model.BncRegimes[index]),
+            B._xk_to_wKk_edge(transverse, exact_log10(11), get_dynamic_regime(model, index)),
             expected,
             zero(ExactLogExpr),
         )
         # A pure rate equation has no transverse species component. It must
         # not become a spurious parameter edge when c_x' H is zero.
         pure_rate = sparsevec([6], Rational{Int}[7], 7)
-        @test B._xk_to_wKk_edge(pure_rate, exact_log10(11), model.BncRegimes[index]) === nothing
+        @test B._xk_to_wKk_edge(pure_rate, exact_log10(11), get_dynamic_regime(model, index)) === nothing
     end
 end
 
@@ -244,15 +244,15 @@ end
         @test A * source_tangents == zeros(Rational{Int}, 2, 5)
         for index in (from, to)
             _test_affine_interface(
-                B._xk_to_wKk_edge(source_c, source_c0, model.BncRegimes[index]),
+                B._xk_to_wKk_edge(source_c, source_c0, get_dynamic_regime(model, index)),
                 expected,
                 expected0,
             )
-            M, M0 = _projection_test_forward_map(model, model.BncRegimes[index])
+            M, M0 = _projection_test_forward_map(model, get_dynamic_regime(model, index))
             @test iszero(dot(expected, M * source_point + M0) + expected0)
             @test transpose(expected) * M * source_tangents == zeros(Rational{Int}, 1, 5)
             if index == to && !isnothing(interface)
-                @test get_nullity(model.BncRegimes[index]) == 0
+                @test get_nullity(get_dynamic_regime(model, index)) == 0
                 @test !iszero(source_c[5])
                 @test dot(interface[1], M[:, 5]) / source_c[5] > 0
             end

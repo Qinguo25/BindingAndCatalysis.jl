@@ -349,9 +349,7 @@ function _try_add_reduced_xk_bnc_edge!(
     return true
 end
 
-function _build_reduced_xk_bnc_regimes_graph!(model::Bnc)
-    match_regimes!(model)
-    rgms = model.BncRegimes
+function _build_reduced_xk_bnc_regimes_graph!(model::Bnc, rgms)
     n_nodes = length(rgms)
     cn = get_catalysis_network(model)
     dim_xk = model.n + cn.n_k
@@ -387,9 +385,8 @@ end
 
 function get_bnc_regimes_graph!(model::Bnc)
     cn = _dynamic_catalysis(get_catalysis_network(model))
-    match_regimes!(model)
-    rgms = model.BncRegimes
-    _has_nontrivial_k_constraints(cn) && return _build_reduced_xk_bnc_regimes_graph!(model)
+    rgms = _dynamic_bnc_regimes_data(model)
+    _has_nontrivial_k_constraints(cn) && return _build_reduced_xk_bnc_regimes_graph!(model, rgms)
 
     n_bind = n_bind_regimes(model)
     n_cat = n_catalysis_regimes(model)

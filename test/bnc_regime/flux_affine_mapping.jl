@@ -56,7 +56,7 @@ end
 
             # qP≈P, qTS≈S, qE≈E. Solve the binding and flux-balance
             # equations by hand below, independently of any affine-map API.
-            regime = get_bnc_regime(model, [2, 1, 3], [1, 2]; check=true)
+            regime = get_dynamic_regime(model, [2, 1, 3], [1, 2]; check=true)
             @test get_binding_perm(regime) == [2, 1, 3]
             @test get_nullity(regime) == 0
             Hv, hv = get_affine_wKk2v(regime)
@@ -115,7 +115,7 @@ end
     )
     @test wKk_symbol(model) == [:qE1, :qS, :K1, :K3, :κ]
     # qE1≈E1, qS≈2D. Consequently C1=(qE1*qS*K3/(2K1))^(1/2).
-    regime = get_bnc_regime(model, [3, 1, 5], [1, 2]; check=true)
+    regime = get_dynamic_regime(model, [3, 1, 5], [1, 2]; check=true)
     @test get_nullity(regime) == 0
     Hv, hv = get_affine_wKk2v(regime)
     @test size(Hv) == (2, 5)

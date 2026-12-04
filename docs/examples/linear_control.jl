@@ -12,7 +12,7 @@ update_catalysis!(model;
     Γ=[1 -1;-1 1], Π=[1 0;0 1], x_picked=[:C1,:C2],
     q_picked=[:qP,:qS], qcat=[:qP], w_sym=[:qTS], k_sym=[:k1,:k2])
 
-regime = first(get_bnc_regimes(model;singular=false,stable=true))
+regime = first(get_dynamic_regimes(model;singular=false,stable=true))
 ctrl = linear_control_model(regime;input=:all,output=:x)
 @assert size(ctrl.A) == (1,1)
 @assert size(ctrl.B) == (1,6)

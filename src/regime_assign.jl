@@ -1,6 +1,6 @@
 export assign_regime, assign_regime_qK, assign_regime_x
 export assign_regime_index, assign_regime_qK_index, assign_regime_x_index
-export condition_contains, solve_logx_checked, assign_bnc_regime_wKk
+export condition_contains, solve_logx_checked, assign_bnc_regime_wKk, assign_dynamic_regime_wKk
 
 #-----------------------------------------------------------------
 # Functions for assigning vertices
@@ -428,13 +428,32 @@ function solve_logx_checked(
     return logx
 end
 
-function assign_bnc_regime_wKk(
-    model::Bnc, logwKk::AbstractVector{<:Real}; tol::Float64=1e-8, max_nullity::Integer=0
-)
-    for rgm in get_bnc_regimes(model)
-        C, C0, nlt = get_C_C0_nullity_wKk(rgm)
-        (model.catalysis isa SteadyStateCatalysis ? get_nullity(rgm) : nlt) <= max_nullity || continue
-        condition_contains(C, C0, nlt, logwKk; tol=tol) && return get_bnc_index(rgm)
+"""
+    assign_bnc_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
+
+Return the first compatible physical steady-state regime ID, or zero if none
+matches. `max_nullity` limits the nullity of the species equations.
+"""
+function assign_bnc_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real}; kwargs...)
+    return _assign_first_wKk(get_bnc_regimes(model), logwKk; kwargs...)
+end
+
+"""
+    assign_dynamic_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
+
+Look up a matched regime in the explicit dynamic chart. As in the original
+dynamic catalog, `max_nullity` limits the number of parameter equalities.
+"""
+function assign_dynamic_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real}; kwargs...)
+    return _assign_first_wKk(get_dynamic_regimes(model), logwKk; kwargs...)
+end
+
+function _assign_first_wKk(regimes, logwKk; tol::Float64=1e-8, max_nullity::Integer=0)
+    for rgm in regimes
+        C, C0, neq = get_C_C0_nullity_wKk(rgm)
+        nullity = rgm isa SteadyStateRegime ? get_nullity(rgm) : neq
+        nullity <= max_nullity || continue
+        condition_contains(C, C0, neq, logwKk; tol) && return get_bnc_index(rgm)
     end
     return 0
 end

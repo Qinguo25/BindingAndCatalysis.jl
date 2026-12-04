@@ -111,7 +111,6 @@ objects are materialized through the floating-point `CDDLib` backend.
 function find_all_regimes!(model::Bnc{T}) where {T}
     return _with_regime_cache_lock(model) do
         is_bind_regimes_built(model) && return nothing
-        _remove_regime_data!(model)
         @info "---------------------Start finding all regimes--------------------"
 
         (all_perms, is_asymptotic) = let

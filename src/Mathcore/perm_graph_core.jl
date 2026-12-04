@@ -168,7 +168,7 @@ function _calc_regimes_graph(
 ) where {T <: Integer}
     # n = helper.n
     n_vtxs = length(perms)
-    d = length(perms[1])
+    d = length(helper.J)
     thread_edges = [Vector{Tuple{Int, RegimeEdge}}() for _ in 1:Threads.maxthreadid()]
 
     # 按行分桶：key 为去掉该行后的签名（Tuple），值为该签名下的 (regime idx, row choice)

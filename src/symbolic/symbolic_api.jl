@@ -46,7 +46,7 @@ function show_expression_x(rgm::BncRegime; kwargs...)
 end
 
 function show_expression_x(model::Bnc, bind, cat; kwargs...)
-    return show_expression_x(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return show_expression_x(get_dynamic_regime(model, bind, cat; check=true); kwargs...)
 end
 
 function show_expression_qK(args...; kwargs...)
@@ -60,7 +60,7 @@ function show_expression_qcat(rgm::BncRegime; kwargs...)
     )
 end
 function show_expression_qcat(model::Bnc, bind, cat; kwargs...)
-    return show_expression_qcat(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return show_expression_qcat(get_dynamic_regime(model, bind, cat; check=true); kwargs...)
 end
 
 function show_dominant_condition(args...; kwargs...)
@@ -215,7 +215,7 @@ end
 
 function show_catalysis_dynamics(model::Bnc, bind, cat; reduced::Bool=true)
     return show_catalysis_dynamics(
-        get_bnc_regime(model, bind, cat; check=true); reduced=reduced
+        get_dynamic_regime(model, bind, cat; check=true); reduced=reduced
     )
 end
 
@@ -269,7 +269,7 @@ function show_condition_xk(
     )
 end
 function show_condition_xk(model::Bnc, bind, cat; kwargs...)
-    return show_condition_xk(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return show_condition_xk(get_dynamic_regime(model, bind, cat; check=true); kwargs...)
 end
 
 function show_condition_qKk(
@@ -282,7 +282,7 @@ function show_condition_qKk(
     )
 end
 function show_condition_qKk(model::Bnc, bind, cat; kwargs...)
-    return show_condition_qKk(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return show_condition_qKk(get_dynamic_regime(model, bind, cat; check=true); kwargs...)
 end
 
 function show_condition_wKk(rgm::BncRegime; remove_h_redundancy::Bool=false, kwargs...)
@@ -293,7 +293,7 @@ function show_condition_wKk(rgm::BncRegime; remove_h_redundancy::Bool=false, kwa
     )
 end
 function show_condition_wKk(model::Bnc, bind, cat; kwargs...)
-    return show_condition_wKk(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return show_condition_wKk(get_dynamic_regime(model, bind, cat; check=true); kwargs...)
 end
 show_consistency_condition(args...; kwargs...) = show_condition_wKk(args...; kwargs...)
 

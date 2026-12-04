@@ -144,7 +144,7 @@ end
     return div(a, g), div(b, g)
 end
 
-function _build_matrix_helper(L::AbstractMatrix{Tv}) where {Tv <: Integer}
+function _build_matrix_helper(L::AbstractMatrix{Tv}; allow_empty_rows::Bool=false) where {Tv <: Integer}
     d, n = size(L)
     J = Vector{Vector{Int}}(undef, d)
     choice_slot = [zeros(Int, n) for _ in 1:d]
@@ -164,7 +164,7 @@ function _build_matrix_helper(L::AbstractMatrix{Tv}) where {Tv <: Integer}
                 push!(Ji, j)
             end
         end
-        isempty(Ji) && throw(ArgumentError("row $i of L has no positive entry"))
+        isempty(Ji) && !allow_empty_rows && throw(ArgumentError("row $i of L has no positive entry"))
 
         J[i] = Ji
         choice_logcoeff[i] = [exact_log10(L[i, j]) for j in Ji]
@@ -220,7 +220,7 @@ function _build_matrix_helper(L::AbstractMatrix{Tv}) where {Tv <: Integer}
     rowptr = Vector{Int}(undef, d + 1)
     rowptr[1] = 1
     @inbounds for i in 1:d
-        rowptr[i + 1] = rowptr[i] + (length(J[i]) - 1)
+        rowptr[i + 1] = rowptr[i] + max(length(J[i]) - 1, 0)
     end
     total_constraints = rowptr[end] - 1
 
@@ -319,6 +319,7 @@ end
 # ============================================================
 
 function _enumerate_all_regimes(helper::MatrixHelper, eps::Float64=1e-9)
+    any(isempty, helper.J) && return Vector{Int}[], Bool[]
     d = length(helper.J)
     n = helper.n
     order = sortperm(helper.J; by=length, rev=true)

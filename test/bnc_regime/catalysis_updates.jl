@@ -73,6 +73,7 @@ end
     model = Bnc(; N=[1 1 -1], x_sym=[:E, :S, :C], q_sym=[:qE, :qS], K_sym=[:K])
     update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qE], qcat=[:qE])
     match_regimes!(model)
+    dynamic = first(get_dynamic_regimes(model))
     get_regimes_graph!(model)
     BindingAndCatalysis._integration_helper!(model)
     analysis = analyze_regimes(model; coordinates=:qK)
@@ -89,11 +90,11 @@ end
     )
     L_alias, q_alias, diagnostics_alias = model.L, model.q_sym, model._diagnostics
 
-    # The one-way balance has no negative flux. Its regime helper fails after
-    # q has been reordered and a new conservation row constructed.
+    # The physical conservation law is valid, but the requested dynamic
+    # totals have dependent Γ rows. Neither catalog may change on rejection.
     @test_throws ArgumentError update_catalysis!(
         model; Γ=[1 2; -1 -2], Π=[1 0 0; 0 1 0], q_picked=[:qS, :qE],
-        qcat=[:qS], w_sym=[:qW],
+        qcat=[:qS, :qE], w_sym=[:qW],
     )
     @test model.L === L_alias
     @test model.q_sym === q_alias
@@ -104,6 +105,7 @@ end
     @test model.catalysis === before.catalysis
     @test model.BindRegimes === before.bind
     @test model.BncRegimes === before.bnc
+    @test get_dynamic_regime(model, get_idx(dynamic)) === dynamic
     @test model.vertices_graph === before.graph
     @test model._vertices_Nρ_inv_dict === before.affine
     @test model._regimes_affine_ready == before.affine_ready

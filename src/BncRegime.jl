@@ -1,4 +1,5 @@
-export match_regimes!, get_bnc_regime, get_bnc_regimes
+export match_regimes!, get_bnc_regime, get_bnc_regimes, get_dynamic_regime, get_dynamic_regimes
+export dynamic_regime_diagnostics
 export get_binding_regime, get_binding_perm, get_catalysis_perm, get_steady_state_perm
 export get_C_C0_xk, get_C0_xk, get_C_xk
 export get_C_C0_qKk, get_C0_qKk, get_C_qKk, get_C_C0_nullity_qKk
@@ -559,29 +560,35 @@ end
 #=================================================THE main ENTRY=============================#
 
 function match_regimes!(model::Bnc; warn_singular_propagation::Bool=true)
+    physical = _steady_catalysis(model)
+    source = physical.bn
+    regimes = _with_regime_cache_lock(source) do
+        if isnothing(source.BncRegimes)
+            physical_regimes = _steady_state_regimes(physical)
+            source._diagnostics[:bnc_regime_initialization] =
+                _bnc_regime_initialization_diagnostics(physical_regimes, NamedTuple[], 0)
+            source.BncRegimes = physical_regimes
+        end
+        return source.BncRegimes
+    end
+    if source !== model
+        _with_regime_cache_lock(model) do
+            model.BncRegimes = regimes
+        end
+    end
+    return nothing
+end
+
+function _match_dynamic_regimes!(model::Bnc; warn_singular_propagation::Bool=true)
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     return _with_regime_cache_lock(model) do
-        if is_bnc_regimes_built(model)
-            return nothing
-        end
-
-        if model.catalysis isa SteadyStateCatalysis
-            model.BncRegimes = _steady_state_regimes(model.catalysis)
-            model._diagnostics[:bnc_regime_initialization] =
-                _bnc_regime_initialization_diagnostics(model.BncRegimes, NamedTuple[], 0)
-            return nothing
-        end
-
+        isnothing(cn.matched_regimes) || return nothing
         find_all_regimes!(model)
         find_catalysis_regimes!(model)
-
-        model.BncRegimes = _build_BncRegime(
-            _catalysis_regimes_data(model), _bind_regimes_data(model)
-        )
-
-        model._diagnostics[:bnc_regime_initialization] = _initialize_regime!(
-            model.BncRegimes; warn_singular_propagation=warn_singular_propagation
-        ) # The real calculation
-
+        regimes = _build_BncRegime(_catalysis_regimes_data(model), _bind_regimes_data(model))
+        diagnostics = _initialize_regime!(regimes; warn_singular_propagation)
+        model._diagnostics[:dynamic_regime_initialization] = diagnostics
+        cn.matched_regimes = regimes
         return nothing
     end
 end
@@ -632,12 +639,12 @@ end
 function _initialize_regime!(
     rgms::AbstractVector{BncRegime}; warn_singular_propagation::Bool=true
 )
-    isempty(rgms) && return _empty_bnc_regime_diagnostics()
+    isempty(rgms) && return _bnc_regime_initialization_diagnostics(rgms, NamedTuple[], 0)
 
     @info "Initializing BncRegimes..."
     inconsistencies = _initialize_inner_affine_by_graph!(rgms)
     if warn_singular_propagation && !isempty(inconsistencies)
-        @warn "Inconsistent singular BncRegime H_inner directions found during graph propagation: $(length(inconsistencies)) cases. These inconsistencies are confined to nlt == 1 singular inner-affine propagation and do not change nonsingular BNC regimes. Inspect `bnc_regime_diagnostics(model)` after `match_regimes!`, or pass `warn_singular_propagation=false` when scripted analyses later filter `singular=false`."
+        @warn "Inconsistent singular BncRegime H_inner directions found during graph propagation: $(length(inconsistencies)) cases. These inconsistencies are confined to nlt == 1 singular inner-affine propagation and do not change nonsingular BNC regimes. Inspect `dynamic_regime_diagnostics(model)` for details."
     end
 
     @showprogress Threads.@threads for idx in eachindex(rgms)

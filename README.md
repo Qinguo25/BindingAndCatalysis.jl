@@ -3,7 +3,10 @@
 BindingAndCatalysis.jl solves finite positive binding equilibria and analyzes
 binding and catalytic steady states through dominance regimes. It also provides
 regime graphs, constrained parameter measures, binding input sweeps, and slow
-catalytic trajectories.
+catalytic trajectories. `get_bnc_regimes` enumerates dominance in the conserved
+totals `w` and active flux balances. Trajectories can start from physical
+species or original binding totals. Supply `qcat` to work in reduced dynamic
+coordinates.
 
 Start with the [first script](#first-script), then choose a workflow:
 
@@ -114,8 +117,8 @@ Graph constructors and charts are:
 | Layer | Constructor | Charts |
 | --- | --- | --- |
 | Binding | `get_regimes_graph!` | `:x`, `:qK` |
-| Catalysis | `get_catalysis_regimes_graph!` | `:v`, `:xk` |
-| Binding and catalysis (BNC) | `get_bnc_regimes_graph!` | `:xk`, `:qKk`, `:wKk` |
+| Catalysis (dynamic chart) | `get_catalysis_regimes_graph!` | `:v`, `:xk` |
+| Matched binding and catalysis (dynamic chart) | `get_bnc_regimes_graph!` | `:xk`, `:qKk`, `:wKk` |
 
 See the [graph guide](docs/user_guide.md#8-regime-graphs-and-visualization)
 for partition plots, interface geometry, and asymptotic filtering.

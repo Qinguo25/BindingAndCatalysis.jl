@@ -357,9 +357,12 @@ end
 Container for catalysis network metadata, including stoichiometric changes,
 reaction orders, and rate constants.
 """
-mutable struct CatalysisData <: AbstractBnc
+mutable struct CatalysisData{P<:AbstractBnc} <: AbstractBnc
     # Parameters for the catalysis networks
     bn::AbstractBnc # reference to the parent Bnc model, used for validation and consistency checks
+
+    physical::P
+    matched_regimes::Union{Nothing,Vector{BncRegime}}
 
     # Catalysis determining Matrix
     Γ::SparseMatrixCSC{Int, Int} # catalysis change in qK space, each column is a reaction
@@ -394,39 +397,34 @@ mutable struct CatalysisData <: AbstractBnc
     CatalysisRegimes::Union{Regimes, Nothing} # Using Any for placeholder for CatalysisRegimes
     vertices_graph::Union{Any, Nothing} # legacy field name for the regime graph
 
-    function CatalysisData(bn, inputs, qcat, w_sym)
-        (; Γ, Π, F, F0, k_sym, v_sym, row_totals) = inputs
+    function CatalysisData(bn, physical, dynamic)
+        (; Π, F, F0, k_sym, v_sym, balance_rows) = physical
         nv, nk = size(F)
-        dynamic = _catalysis_q_indices(bn, qcat, :qcat)
-        active_totals = row_totals[vec(any(!iszero, Γ; dims=2))]
-        all(in(active_totals), dynamic) || throw(ArgumentError("Each qcat total must have a nonzero row in Γ."))
-        ordered_totals = vcat(dynamic, setdiff(active_totals, dynamic))
-        row_order = Int.(indexin(ordered_totals, row_totals))
-        Γ = Γ[row_order, :]
-        L_Γ, pivots = left_nullspace_integer(Γ)
-        r_v = length(pivots)
-        pivots == 1:length(dynamic) || throw(ArgumentError(
-            "Specify qcat as $r_v independent binding totals whose Γ rows span the flux balances.",
+        r_v = bn.d - length(physical.w_sym)
+        length(dynamic) == r_v && all(in(balance_rows), dynamic) || throw(ArgumentError(
+            "qcat must select $r_v independent totals changed by the active reactions.",
         ))
-        a_w = size(L_Γ, 2)
-        d_w = bn.d - r_v
-        S = Γ[1:r_v, :]
-        isnothing(w_sym) || length(w_sym) == a_w || throw(DimensionMismatch(
-            "w_sym must name the $a_w new conserved combinations of affected totals.",
-        ))
-        Γ_q_sym = bn.q_sym[ordered_totals]
-        new_order = vcat(ordered_totals, setdiff(1:bn.d, active_totals))
-        L_Γ = fix_bn_catalysis!(bn, new_order, L_Γ, w_sym)
+        S = physical.Γ[dynamic, :]
+        _, pivots = rref_exact(Matrix{Rational{Int}}(transpose(S)))
+        length(pivots) == r_v || throw(ArgumentError("The selected qcat rows of Γ are dependent."))
+        ordered_totals = vcat(dynamic, setdiff(balance_rows, dynamic))
+        Γ = physical.Γ[ordered_totals, :]
+        Γ_q_sym = physical.bn.q_sym[ordered_totals]
+        a_w = length(balance_rows) - r_v
+        d_w = length(physical.w_sym)
+        L_Γ = sparse(transpose(physical.conservation_matrix[1:a_w, ordered_totals]))
 
         # Create sparse matrices
         _S_sparse = sparse(Float64.(S))
         _Π_sparse = sparse(Float64.(Π))
 
         S_pos_neg = S_to_S_pos_neg(S)
-        _S_helper = _build_matrix_helper(S_pos_neg)
+        _S_helper = _build_matrix_helper(S_pos_neg; allow_empty_rows=true)
 
-        return new(
+        return new{typeof(physical)}(
             bn,
+            physical,
+            nothing,
             Γ,
             Γ_q_sym,
             Π,

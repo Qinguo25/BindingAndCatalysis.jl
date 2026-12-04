@@ -24,8 +24,7 @@ end
     cat_model = minimal_catalysis_model()
     find_all_regimes!(cat_model)
     find_catalysis_regimes!(cat_model)
-    match_regimes!(cat_model)
-    regular = first(filter(r -> r.nlt == 0, get_bnc_regimes(cat_model)))
+    regular = first(filter(r -> r.nlt == 0, get_dynamic_regimes(cat_model)))
     cat_exprs = vcat(
         string.(show_expression_qcat(regular; log_space=false)),
         string.(show_condition_wKk(regular; log_space=false)),
@@ -38,10 +37,9 @@ end
     model = minimal_catalysis_model()
     find_all_regimes!(model)
     find_catalysis_regimes!(model)
-    match_regimes!(model)
     rgm = first(
         filter(
-            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_bnc_regimes(model)
+            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_dynamic_regimes(model)
         ),
     )
 
@@ -60,13 +58,12 @@ end
     model = offset_catalysis_model()
     find_all_regimes!(model)
     find_catalysis_regimes!(model)
-    match_regimes!(model)
 
     bind = get_regime(model, 1)
     cat = get_catalysis_regime(model, 1; check=true)
     bnc_rgm = first(
         filter(
-            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_bnc_regimes(model)
+            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_dynamic_regimes(model)
         ),
     )
 

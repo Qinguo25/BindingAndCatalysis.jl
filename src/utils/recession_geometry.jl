@@ -136,7 +136,7 @@ function _graph_source_poly(grh::RegimeGraph, idx::Integer; chart=nothing)
     elseif resolved === :x
         get_C_C0_x(get_binding_regime(grh.bn, i; inv_info=false))
     else
-        get_C_C0_xk(get_bnc_regime(grh.bn, i))
+        get_C_C0_xk(get_dynamic_regime(grh.bn, i))
     end
     return _build_polyhedron_from_C_C0(C, C0, 0; canonicalize=true)
 end

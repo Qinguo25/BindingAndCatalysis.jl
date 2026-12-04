@@ -82,9 +82,9 @@
     bind_perm = first(get_perms(model))
     @test have_perm(model, bind_perm, cat_perm)
 
-    bnc_rgm = get_bnc_regime(model, bind_perm, cat_perm)
+    bnc_rgm = get_dynamic_regime(model, bind_perm, cat_perm)
     @test bnc_rgm !== nothing
-    @test get_bnc_regime(model, bind_perm, cat_perm) === bnc_rgm
+    @test get_dynamic_regime(model, bind_perm, cat_perm) === bnc_rgm
     @test get_binding_perm(bnc_rgm) == bind_perm
     @test get_catalysis_perm(bnc_rgm) == cat_perm
     @test get_idx(bnc_rgm) == get_idx(model, bind_perm, cat_perm)
@@ -110,7 +110,7 @@
     @test !isempty(show_condition_wKk(bnc_rgm))
     @test !isempty(show_consistency_condition(bnc_rgm))
 
-    regular = first(filter(r -> r.nlt == 0, get_bnc_regimes(model)))
+    regular = first(filter(r -> r.nlt == 0, get_dynamic_regimes(model)))
     F_qcat, F0_qcat = get_qcat_F_F0(regular)
     @test size(F_qcat, 1) == cn.r_v
     @test length(F0_qcat) == cn.r_v
@@ -272,7 +272,7 @@
     @test all(hasproperty(row, :standard) for row in response_rows)
     @test all(hasproperty(row, :responsive) for row in response_rows)
 
-    singular_bnc_rgms = filter(r -> r.nlt == 1, get_bnc_regimes(model))
+    singular_bnc_rgms = filter(r -> r.nlt == 1, get_dynamic_regimes(model))
     if !isempty(singular_bnc_rgms)
         Hs, H0s = get_H_H0(first(singular_bnc_rgms))
         @test size(Hs, 1) == model.n
@@ -319,12 +319,11 @@ end
 
     find_all_regimes!(model)
     find_catalysis_regimes!(model)
-    match_regimes!(model)
 
     @test n_regimes(model) == 4
     @test n_regimes(get_catalysis_network(model)) == 1
 
-    bnc_rgm = get_bnc_regime(model, 1, 1; check=true)
+    bnc_rgm = get_dynamic_regime(model, 1, 1; check=true)
     @test get_binding_perm(bnc_rgm) == [2, 1]
     @test get_catalysis_perm(bnc_rgm) == [1, 2]
     @test string.(BindingAndCatalysis.wKk_sym(bnc_rgm)) == ["tE", "K", "β", "γ"]
@@ -354,9 +353,8 @@ end
     @test string.(k_sym(model)) == ["κ"]
     @test length(wKk_sym(model)) == cn.d_w + model.r + cn.n_k
 
-    match_regimes!(model)
-    bnc_rgm = first(get_bnc_regimes(model))
-    @test all(is_feasible, get_bnc_regimes(model))
+    bnc_rgm = first(get_dynamic_regimes(model))
+    @test all(is_feasible, get_dynamic_regimes(model))
     @test size(get_C_C0_nullity_xk(bnc_rgm)[1], 2) == model.n + cn.n_k
     @test size(get_C_C0_nullity_wKk(bnc_rgm)[1], 2) == cn.d_w + model.r + cn.n_k
 end
@@ -389,10 +387,9 @@ end
     update_catalysis!(
         model; Π=Pi, Γ=Gamma, q_picked=[1, 2], qcat=[1, 2], F=F, F0=zeros(6), k_sym=[:gamma, :beta]
     )
-    match_regimes!(model)
 
-    @test n_bnc_regimes(model) == 16
-    @test count(!is_feasible, model.BncRegimes) == 48
+    @test length(get_dynamic_regimes(model)) == 16
+    @test count(!is_feasible, get_dynamic_regimes(model; feasible=nothing)) == 48
 
     grh = get_bnc_regimes_graph!(model)
     n_bind = n_bind_regimes(model)
@@ -413,10 +410,9 @@ end
     model = minimal_catalysis_model()
     find_all_regimes!(model)
     find_catalysis_regimes!(model)
-    match_regimes!(model)
 
-    bnc_rgm = first(get_bnc_regimes(model))
-    regular = first(filter(r -> r.nlt == 0, get_bnc_regimes(model)))
+    bnc_rgm = first(get_dynamic_regimes(model))
+    regular = first(filter(r -> r.nlt == 0, get_dynamic_regimes(model)))
 
     @test eltype(get_H0(bnc_rgm)) == ExactLogExpr
     @test eltype(get_C0_qKk(bnc_rgm)) == ExactLogExpr
@@ -429,10 +425,9 @@ end
 @testset "High-Nullity Binding-Catalysis Regimes Keep Consistency" begin
     model = sparse_singular_model()
     update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0 0 0; 0 1 0 0 0 0], q_picked=[1], qcat=[1], k_sym=[:k1, :k2])
-    match_regimes!(model)
 
     bind_high = filter(
-        r -> get_binding_regime(r).nullity > 1 && r.nlt <= 1, get_bnc_regimes(model)
+        r -> get_binding_regime(r).nullity > 1 && r.nlt <= 1, get_dynamic_regimes(model)
     )
     @test !isempty(bind_high)
 
@@ -449,9 +444,8 @@ end
 
     high_model = sparse_singular_model()
     update_catalysis!(high_model; Γ=[1 -1], Π=[1 0 0 0 0 0; 1 0 0 0 0 0], q_picked=[1], qcat=[1], k_sym=[:k1, :k2])
-    match_regimes!(high_model)
 
-    consistency_only = filter(r -> r.nlt > 1, get_bnc_regimes(high_model))
+    consistency_only = filter(r -> r.nlt > 1, get_dynamic_regimes(high_model))
     @test !isempty(consistency_only)
 
     high_bnc_rgm = first(consistency_only)
@@ -486,14 +480,14 @@ end
         @test size(C_xk, 2) == model.n + cn.n_v
     end
 
-    match_regimes!(model; warn_singular_propagation=false)
-    diag = bnc_regime_diagnostics(model)
+    get_dynamic_regimes(model)
+    diag = dynamic_regime_diagnostics(model)
     @test diag.initialized === true
     @test diag.warning_scope == :singular_inner_affine_propagation
     @test diag.warning_affects_nonsingular === false
     regular_bnc_rgm = first(
         filter(
-            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_bnc_regimes(model)
+            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_dynamic_regimes(model)
         ),
     )
     bind_rgm = get_binding_regime(regular_bnc_rgm)

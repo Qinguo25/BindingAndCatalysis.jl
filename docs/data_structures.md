@@ -86,11 +86,12 @@ boundaries; they do not duplicate the referenced matrices. Narrowing them would
 require adjusting type/include order or introducing an interface. Do that only
 when it improves clarity or profiling identifies a hot dispatch site.
 
-### `CatalysisData` — mutable catalytic definition and caches
+### `CatalysisData` — reduced dynamic chart and its caches
 
 | Fields | Dimensions and ownership |
 | --- | --- |
 | `bn` | Reference to the parent model. |
+| `physical`, `matched_regimes` | Shared original stoichiometry and conservation data, and the optional cache of matched dynamic regimes. |
 | `Γ`, `Π` | Sparse integer change matrix and monomial exponents; `Γ` has `n_v` columns and `Π` is `n_v × n`. |
 | `F`, `F0` | Sparse rational affine rate map, `n_v × n_k`, and `n_v` exact offsets: `log k_old = F log k + F0`. |
 | `S`, `L_Γ` | Independent catalytic change rows, `r_v × n_v`, and the integer left-nullspace basis used to repair conserved totals. |
@@ -102,8 +103,8 @@ when it improves clarity or profiling identifies a hot dispatch site.
 
 Integer/exact and floating copies here serve different algorithms. Removing one
 globally would introduce repeated conversions or change exact geometry. The
-constructor can reorder/repair the parent's conservation coordinates; this is
-why attaching catalysis invalidates model-derived data.
+reduced chart uses `[qcat; w]` as its binding totals. `physical_binding(model)`
+exposes the original coordinates.
 
 ### `Regimes{T,R,A}` — immutable catalog wrapper
 
@@ -146,6 +147,14 @@ real workload.
 These arrays are cached on the regime and shared by every `BncRegime` that uses
 it. A matched regime holds references rather than copying the full binding and
 catalysis objects.
+
+### Physical steady-state and dynamic matched cells
+
+`get_bnc_regimes(model)` returns `SteadyStateRegime` cells. Their `w_perm`,
+`flux_pos`, and `flux_neg` select contributions to conserved totals and flux
+balances. With an explicit reduced chart, `get_dynamic_regimes(model)` returns
+the matched `BncRegime` cells described below. A graph of matched regimes
+uses IDs from the dynamic catalog.
 
 ### `BncRegime` — mutable matched steady-state cell
 

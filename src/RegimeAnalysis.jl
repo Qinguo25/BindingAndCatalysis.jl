@@ -168,9 +168,9 @@ matching BNC regimes. Original singular regimes remain in the source catalog.
 Named reduced coordinates carry equal Euclidean weight in R-index estimates.
 
 Supported inputs are `Bnc`, `BindRegime`, `CatalysisRegime`, `BncRegime`, and
-the model's current `CatalysisData`. `CatalysisData` selects the complete matched
-birth–death catalog in `:wKk`. Path objects such as `SIMOPaths` are not regime
-analyses: their supports use a different, projected parameter space.
+the model's current `CatalysisData`. In `:wKk`, source IDs refer to the
+matched regimes of the explicit dynamic chart. Path objects such as
+`SIMOPaths` have a separate, projected parameter space.
 """
 function analyze_regimes(
     object::Union{Bnc, BindRegime, CatalysisRegime, BncRegime, CatalysisData};
@@ -218,7 +218,7 @@ function analyze_regimes(
     owned.parameter_coordinates.original_symbols == _chart_symbols(model, resolved) || throw(ArgumentError(
         "Constraint parameter symbols do not match the model's current coordinate order.",
     ))
-    sources = AbstractRegime[(resolved === :qK ? get_binding_regimes(model) : get_bnc_regimes(model; feasible=nothing))...]
+    sources = AbstractRegime[(resolved === :qK ? get_binding_regimes(model) : get_dynamic_regimes(model; feasible=nothing))...]
     selection = isnothing(regimes) ? (object isa AbstractRegime ? object : :all) : regimes
     ids = Set(_analysis_selected_ids(sources, selection))
     filter!(source -> get_idx(source) in ids, sources)

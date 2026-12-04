@@ -149,6 +149,7 @@ function _factor_Nρ(
     drop_tol::Float64=1e-12,
 ) where {Tv <: Real}
     r, c = size(Nρ)
+    r == c == 0 && return _entry_inv(_EMPTY_SPM64)
 
     # Square case: try sparse LU first. If it succeeds, cache the explicit inverse.
     if r == c
@@ -278,7 +279,7 @@ function _build_regular_H_from_key_entry(
     BL = -(BR * Nc)
     drop_tol > 0 && SparseArrays.droptol!(BL, drop_tol)
 
-    return _assemble_H_from_blocks(perm_int, Int.(collect(key)), BL, BR, n)
+    return _assemble_H_from_blocks(perm_int, collect(Int, key), BL, BR, n)
 end
 
 function _build_regular_H_from_key_entry_exact(
@@ -291,12 +292,12 @@ function _build_regular_H_from_key_entry_exact(
     perm_int = perm isa Vector{Int} ? perm : Int.(perm)
     n = size(N, 2)
 
-    BR = _exact_inverse_matrix(N[:, Int.(collect(key))])
+    BR = _exact_inverse_matrix(N[:, collect(Int, key)])
     Nc = sparse((Rational{Int}).(Matrix{Int}(N[:, perm_int])))
     BL = -(BR * Nc)
     dropzeros!(BL)
 
-    return _assemble_H_from_blocks(perm_int, Int.(collect(key)), BL, BR, n)
+    return _assemble_H_from_blocks(perm_int, collect(Int, key), BL, BR, n)
 end
 
 function _build_singular_H_from_perm(

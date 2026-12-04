@@ -10,12 +10,13 @@ then follow the linked guide sections for argument and result contracts.
 | Task | Public entry points | Contract and example |
 | --- | --- | --- |
 | Define binding and catalysis | `Bnc`, `update_catalysis!` | [Matrix equations, shapes, defaults, and rate maps](user_guide.md#9-adding-catalysis); [binding conventions](getting_started.md#define-the-model-before-naming-its-coordinates) |
+| Original binding coordinates | `physical_binding`, `q_symbol(physical_binding(model))` | Original totals for full trajectories and physical steps |
 | Get numerical coordinate order | `x_symbol`, `q_symbol`, `K_symbol`, `qK_symbol`, `k_symbol`, `v_symbol`, `q_cat_symbol`, `w_symbol`, `wKk_symbol` | Plain `Symbol` vectors; corresponding `_sym` forms return symbolic `Num` values. [Coordinate order](user_guide.md#3-coordinate-and-symbol-order) |
 | Locate a named coordinate | `locate_sym_x`, `locate_sym_qK`, `locate_sym_wKk` | Select the index from the model's current order; query again after a definition update. [Coordinate order](user_guide.md#3-coordinate-and-symbol-order) |
 | Solve or check finite binding | `qK2x`, `x2qK`, `qK2x_residual`, `solve_logx_checked` | [Coordinate modes and full residual](user_guide.md#4-converting-between-x-and-qk); [runnable example](examples/binding_equilibrium.jl) |
 | Finite logarithmic derivatives | `logder_x_qK`, `logder_qK_x`, `∂logx_∂logqK`, `∂logqK_∂logx` | Point-dependent Jacobians, species/parameter row and column order. [Derivative recipe](user_guide.md#finite-reaction-orders) |
 | Continue a changing binding parameter vector | `x_traj_with_qK_change` | Parameter homotopy from `startqK` to `endqK`, not physical time dynamics. [Continuation recipe](user_guide.md#finite-reaction-orders) |
-| Integrate catalytic dynamics | `simulate_catalysis_trajectory`, `qcat_traj_cat`, `trajectory_matrix`, `simulate_adaptation` | [Reduced state matrices and diagnostics](user_guide.md#13-catalysis-and-adaptation-simulations); [finite root and trajectory script](examples/catalysis_steady_state.jl) |
+| Integrate catalytic dynamics | `simulate_catalysis_trajectory`, `qcat_traj_cat`, `trajectory_matrix`, `simulate_adaptation` | [Physical and reduced trajectories](user_guide.md#13-catalysis-and-adaptation-simulations); [finite root and trajectory script](examples/catalysis_steady_state.jl) |
 | Lower-level species/total trajectories | `x_traj_cat`, `qK_traj_cat`, `q_traj_cat`, `catalysis_logx` | [Trajectory interfaces](user_guide.md#trajectory-interfaces); `catalysis_logx` returns a SciML solution |
 
 ## Regimes, formulas, and graphs
@@ -23,7 +24,8 @@ then follow the linked guide sections for argument and result contracts.
 | Task | Public entry points | Contract and example |
 | --- | --- | --- |
 | Binding catalog | `get_binding_regimes`, `get_binding_indices`, `get_binding_perms`, `get_binding_regime`, `find_all_regimes!` | [Objects versus catalog IDs versus permutations](user_guide.md#5-binding-regimes) |
-| Catalysis and mixed catalogs | `get_catalysis_regimes`, `get_catalysis_indices`, `get_catalysis_regime`, `get_bnc_regimes`, `get_bnc_indices`, `get_bnc_regime`, `bnc_regime_diagnostics` | [Stationary regimes and feasibility](user_guide.md#10-catalysis-and-bnc-regimes) |
+| Physical steady-state catalog | `get_bnc_regimes`, `get_bnc_indices`, `get_bnc_regime`, `assign_bnc_regime_wKk`, `bnc_regime_diagnostics` | [Conserved-total and flux dominance](user_guide.md#steady-state-flux-selection) |
+| Dynamic matched catalog and component flux regimes | `get_dynamic_regimes`, `get_dynamic_regime`, `assign_dynamic_regime_wKk`, `get_catalysis_regime`, `get_catalysis_regimes`, `dynamic_regime_diagnostics` | [Stationary regimes and feasibility](user_guide.md#10-catalysis-and-bnc-regimes) |
 | Filter source regimes | `filter_regimes`, `filter_regimes_mask`, `filter_regimes_with_mask`, `get_nullity`, `is_singular`, `is_asymptotic` | [Binding filters](user_guide.md#5-binding-regimes), [BNC filters](user_guide.md#10-catalysis-and-bnc-regimes) |
 | Assign a representative | `assign_regime_x_index`, `assign_regime_qK_index`, `assign_regime_x`, `assign_regime_qK`, `assign_bnc_regime_wKk` | [Return values, ties, and all-closure membership](user_guide.md#6-assigning-points-to-regimes) |
 | Read conditions | `get_C_C0_nullity_qK`, `get_C_C0_nullity_qKk`, `get_C_C0_nullity_wKk`, `condition_contains`, `get_polyhedron` | [Equality-first row convention](user_guide.md#7-regime-conditions-and-affine-maps); [BNC shapes](user_guide.md#10-catalysis-and-bnc-regimes) |
