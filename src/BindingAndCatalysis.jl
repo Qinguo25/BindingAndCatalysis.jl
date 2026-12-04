@@ -394,57 +394,10 @@ mutable struct CatalysisData <: AbstractBnc
     CatalysisRegimes::Union{Regimes, Nothing} # Using Any for placeholder for CatalysisRegimes
     vertices_graph::Union{Any, Nothing} # legacy field name for the regime graph
 
-    function CatalysisData(
-        bn, Γ, Π, k_sym, w_sym=nothing, v_sym=nothing, F=nothing, F0=nothing;
-        q_picked=nothing, qcat=nothing,
-    )
-        Γ = sparse(Γ)
-        Π = sparse(Π)
-        d_wv, nv = size(Γ)
-        n = size(Π, 2)
-        F = if isnothing(F)
-            Matrix{Rational{Int}}(I, nv, nv)
-        else
-            rationalize.(Int, Float64.(F); tol=1e-10)
-        end
-        size(F, 1) == nv || throw(
-            ArgumentError(
-                "F must have one row per catalysis flux/rate constant: expected $nv, got $(size(F, 1)).",
-            ),
-        )
-        nk = size(F, 2)
-        F0 = if isnothing(F0)
-            fill(zero(ExactLogExpr), nv)
-        else
-            [
-                if x isa ExactLogExpr
-                    x
-                else
-                    ExactLogExpr(rationalize(Int, Float64(x); tol=1e-10))
-                end for x in vec(F0)
-            ]
-        end
-        length(F0) == nv || throw(
-            ArgumentError(
-                "F0 length must match the number of catalysis fluxes/rate constants: expected $nv, got $(length(F0)).",
-            ),
-        )
-        F = sparse(F)
-        v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:nv) : name_converter(v_sym)
-        # Validation
-        @assert size(Π, 1) == nv "Γ's column number must match Π's row number."
-        @assert length(k_sym) == nk "k_sym length must match the number of independent rate constants (size(F, 2))."
-        @assert length(v_sym) == nv "v_sym length must match the number of fluxes"
-        @assert n == bn.n "Π's column number have to meet with the number of species n in the binding network"
-        row_totals = isnothing(q_picked) ? collect(1:bn.d) :
-                     _catalysis_q_indices(bn, q_picked, :q_picked)
-        length(row_totals) == d_wv || throw(ArgumentError(
-            "Provide one q_picked total per row of Γ; omit q_picked only for a full matrix in q_sym order.",
-        ))
-        isnothing(qcat) && isnothing(q_picked) && throw(ArgumentError(
-            "Specify qcat to select the independent dynamical binding totals.",
-        ))
-        dynamic = isnothing(qcat) ? row_totals : _catalysis_q_indices(bn, qcat, :qcat)
+    function CatalysisData(bn, inputs, qcat, w_sym)
+        (; Γ, Π, F, F0, k_sym, v_sym, row_totals) = inputs
+        nv, nk = size(F)
+        dynamic = _catalysis_q_indices(bn, qcat, :qcat)
         active_totals = row_totals[vec(any(!iszero, Γ; dims=2))]
         all(in(active_totals), dynamic) || throw(ArgumentError("Each qcat total must have a nonzero row in Γ."))
         ordered_totals = vcat(dynamic, setdiff(active_totals, dynamic))
@@ -597,6 +550,7 @@ end
 # Source loading
 #========================================================================================#
 
+_include_src("steady_state_catalysis.jl")
 _include_src("initialize.jl")
 _include_mathcore("find_matrix_vertex.jl") # before regime files
 _include_mathcore("d_stable.jl")
@@ -633,6 +587,7 @@ _include_src("FiberChamber.jl")
 _include_src("SIMO.jl")
 _include_src("symbolics.jl")
 _include_src("RegimeConstraints.jl")
+_include_src("steady_state_regimes.jl")
 _include_src("RegimeAnalysis.jl")
 _include_src("RegimeIntegration.jl")
 _include_src("RegimeMonteCarlo.jl")

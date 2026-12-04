@@ -202,6 +202,7 @@ julia --project=. --threads=1 docs/examples/binding_simo.jl
 julia --project=. --threads=1 docs/examples/constrained_measure.jl
 julia --project=. --threads=1 docs/examples/fiber_geometry.jl
 julia --project=. --threads=1 docs/examples/catalysis_steady_state.jl
+julia --project=. --threads=1 docs/examples/steady_state_fluxes.jl
 julia --project=. --threads=1 docs/examples/linear_control.jl
 ```
 
@@ -212,6 +213,7 @@ julia --project=. --threads=1 docs/examples/linear_control.jl
 | `constrained_measure.jl` | One-region finite fraction about `0.68` in the checked seeded run; sampling error about `0.013`; inspect its status and interval |
 | `fiber_geometry.jl` | Ambient/fiber/base dimensions `(3,2,1)`; a point `[0,-1,-1]` in the prescribed fiber |
 | `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; successful `(1,21)` trajectory; species map `(5,6)` and composed flux map `(2,6)` |
+| `steady_state_fluxes.jl` | Two regimes for $A⇌B$ with $C$ conserved, distinguished by the larger contribution to $A+B$ |
 | `linear_control.jl` | Matrix shapes `(1,1)`, `(1,6)`, `(5,1)`, `(5,6)`; doubling the timescale halves `A,B`, preserves DC gain, and satisfies the Gramian equation |
 
 For optional static graph, partition, SIMO, and finite-root plots, install the

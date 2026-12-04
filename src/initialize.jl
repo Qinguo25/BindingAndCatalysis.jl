@@ -5,7 +5,7 @@
 """
     Bnc(; N=nothing, L=nothing, x_sym=nothing, q_sym=nothing, K_sym=nothing,
         Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing,
-        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing) -> Bnc
+        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing, active_fluxes=nothing) -> Bnc
 
 Construct a binding network model from stoichiometry (`N`) or conservation (`L`)
 matrices and optional symbol metadata. Catalysis data can be attached through
@@ -30,9 +30,11 @@ matrices and optional symbol metadata. Catalysis data can be attached through
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Independent dynamical totals, in the desired order. Their rows
-    must form a basis of the row space of `Γ`. An explicit `q_picked` already
-    specifies `qcat` when all its rows are independent.
+  - `qcat`: Optional independent dynamical totals for trajectories and the
+    dynamic regime catalog. Omitting this keyword selects steady-state analysis.
+  - `active_fluxes`: Indices or names of reactions participating in steady
+    state. The default includes every reaction. Use an empty vector to turn
+    off catalysis while keeping the original binding totals.
 
 # Returns
 
@@ -110,7 +112,7 @@ end
 #========================================================================================#
 
 """
-    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing) -> nothing
+    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing, active_fluxes=nothing) -> nothing
 
 Attach or update catalysis data on a `Bnc` model in-place.
 
@@ -137,9 +139,11 @@ usual. Definition updates must not run concurrently with reads or enumeration.
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Independent dynamical totals, in the desired order. Their rows
-    must form a basis of the row space of `Γ`. An explicit `q_picked` already
-    specifies `qcat` when all its rows are independent.
+  - `qcat`: Optional independent dynamical totals for trajectories and the
+    dynamic regime catalog. Omitting this keyword selects steady-state analysis.
+  - `active_fluxes`: Indices or names of reactions participating in steady
+    state. The default includes every reaction. Use an empty vector to turn
+    off catalysis while keeping the original binding totals.
 
 # Returns
 
@@ -157,9 +161,11 @@ function update_catalysis!(
     x_picked::Union{<:AbstractVector, Nothing}=nothing,
     q_picked::Union{<:AbstractVector, Nothing}=nothing,
     qcat::Union{<:AbstractVector, Nothing}=nothing,
+    active_fluxes::Union{<:AbstractVector, Nothing}=nothing,
 )
     if isnothing(Γ) && isnothing(Π)
-        isnothing(qcat) || throw(ArgumentError("Provide Γ when specifying qcat."))
+        isnothing(qcat) && isnothing(active_fluxes) ||
+            throw(ArgumentError("Provide Γ when specifying qcat or active_fluxes."))
         return nothing
     elseif isnothing(Γ)
         throw(ArgumentError("You shall provide Γ when providing Π."))
@@ -189,26 +195,28 @@ function update_catalysis!(
         Π2
     end
 
-    # CatalysisData may reorder or replace conservation rows before finishing
-    # validation. Snapshot references, not the potentially large regime caches;
-    # only L, q_sym, and diagnostics are mutated in place on this route.
+    inputs = _catalysis_inputs(model, Γ, Π, F, F0, k_sym, v_sym, q_picked)
+    w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
+    if isnothing(qcat)
+        model.catalysis isa CatalysisData && throw(ArgumentError(
+            "Construct a fresh binding model for steady-state analysis: this dynamic model has already replaced its original conservation rows.",
+        ))
+        cn = SteadyStateCatalysis(model, inputs, active_fluxes, w_sym)
+        model.catalysis = cn
+        model._definition_revision += UInt64(1)
+        _remove_regime_data!(model)
+        return nothing
+    end
+    isnothing(active_fluxes) || throw(ArgumentError("Choose active_fluxes for steady-state analysis or qcat for dynamics."))
+
+    # A dynamic attachment can replace conservation rows in place. Restore
+    # aliases and existing analyses if a later validation or solve fails.
     previous = (
         fields=ntuple(i -> getfield(model, i), fieldcount(typeof(model))),
         L=copy(model.L), q_sym=copy(model.q_sym), diagnostics=copy(model._diagnostics),
     )
     try
-        n_old_k = size(Π, 1)
-        n_independent_k = isnothing(F) ? n_old_k : size(F, 2)
-        k_sym = if isnothing(k_sym)
-            Symbolics.variables(:k, 1:n_independent_k)
-        else
-            name_converter(k_sym)
-        end
-        v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:size(Π, 1)) : name_converter(v_sym)
-        w_sym = isnothing(w_sym) ? nothing : name_converter(w_sym)
-        model.catalysis = CatalysisData(
-            model, Γ, Π, k_sym, w_sym, v_sym, F, F0; q_picked, qcat
-        )
+        model.catalysis = CatalysisData(model, inputs, qcat, w_sym)
         _warn_if_free_energy_qK2x_disabled(model)
     catch
         for i in eachindex(previous.fields)
@@ -227,6 +235,27 @@ end
 #========================================================================================#
 # Catalysis-induced conservation basis repair
 #========================================================================================#
+
+function _catalysis_inputs(bn, Γ, Π, F, F0, k_sym, v_sym, q_picked)
+    nv = size(Γ, 2)
+    size(Π) == (nv, bn.n) || throw(ArgumentError("Π must have one row per flux and one column per species."))
+    row_totals = isnothing(q_picked) ? collect(1:bn.d) : _catalysis_q_indices(bn, q_picked, :q_picked)
+    length(row_totals) == size(Γ, 1) || throw(ArgumentError(
+        "Provide one q_picked total per Γ row, or a full Γ in q_sym order.",
+    ))
+    F = isnothing(F) ? sparse(I, nv, nv) : sparse(F)
+    size(F, 1) == nv || throw(ArgumentError("F must have one row per catalysis flux."))
+    rational(x) = x isa Union{Integer,Rational} ? Rational{Int}(x) : rationalize(Int, x; tol=1e-10)
+    F = rational.(F)
+    offset(x) = x isa ExactLogExpr ? x : ExactLogExpr(rational(x))
+    F0 = isnothing(F0) ? zeros(ExactLogExpr, nv) : ExactLogExpr[offset(x) for x in F0]
+    length(F0) == nv || throw(ArgumentError("F0 must have one entry per catalysis flux."))
+    k_sym = isnothing(k_sym) ? Symbolics.variables(:k, 1:size(F, 2)) : name_converter(k_sym)
+    v_sym = isnothing(v_sym) ? Symbolics.variables(:v, 1:nv) : name_converter(v_sym)
+    length(k_sym) == size(F, 2) || throw(ArgumentError("k_sym must name one rate per F column."))
+    length(v_sym) == nv || throw(ArgumentError("v_sym must name one flux per Γ column."))
+    return (; Γ=sparse(Γ), Π=sparse(Π), F, F0, k_sym, v_sym, row_totals)
+end
 
 function _catalysis_q_indices(bn::Bnc, totals, keyword)
     indices = Int[locate_sym(bn.q_sym, q) for q in totals]
@@ -248,17 +277,8 @@ function fix_bn_catalysis!(bn::Bnc, new_ord::Vector{Int}, L_Γ::AbstractMatrix{I
     end
 
     if d_dep > 0
+        L_Γ = _positive_conservation_basis(L_Γ, bn.L[1:d_cat_full, :])
         L_w = L_Γ' * bn.L[1:d_cat_full, :]
-        if any(L_w .< 0)
-            repaired = _nonnegative_conservation_basis(L_Γ)
-            if !isnothing(repaired)
-                repaired_L_w = repaired' * bn.L[1:d_cat_full, :]
-                if all(repaired_L_w .>= 0)
-                    L_Γ = repaired
-                    L_w = repaired_L_w
-                end
-            end
-        end
 
         @info "New conservation forms as catalysis involves"
         old_q_sym = copy(bn.q_sym[1:d_cat_full])
@@ -302,94 +322,25 @@ end
     return bn.L[1:length(new_ord), :] = bn.L[new_ord, :]
 end
 
-function _primitive_int_vector(v::AbstractVector{<:Integer})
-    g = foldl(gcd, abs.(v); init=0)
-    g == 0 && return collect(v)
-    return collect(div.(v, g))
-end
-
-function _row_components_from_basis(B::AbstractMatrix{<:Integer})
-    n = size(B, 1)
-    parent = collect(1:n)
-    find_root(i) = begin
-        while parent[i] != i
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        end
-        i
-    end
-    union_root!(a, b) = begin
-        ra = find_root(a)
-        rb = find_root(b)
-        ra == rb || (parent[rb] = ra)
-        nothing
-    end
-
-    for j in 1:size(B, 2)
-        rows = findall(!iszero, B[:, j])
-        isempty(rows) && continue
-        first_row = first(rows)
-        for row in rows[2:end]
-            union_root!(first_row, row)
-        end
-    end
-
-    groups = Dict{Int, Vector{Int}}()
-    for i in 1:n
-        push!(get!(groups, find_root(i), Int[]), i)
-    end
-    return collect(values(groups))
-end
-
-function _nonnegative_conservation_basis(L_Γ::AbstractMatrix{<:Integer}; max_coeff::Int=3)
-    n_rows, n_basis = size(L_Γ)
-    n_basis == 0 && return Matrix{Int}(undef, n_rows, 0)
-
-    candidates = Vector{Vector{Int}}()
-    seen = Set{Tuple{Vararg{Int}}}()
-    components = _row_components_from_basis(L_Γ)
-
-    for radius in 1:max_coeff
-        ranges = ntuple(_ -> (-radius):radius, n_basis)
-        for coeff_tuple in Iterators.product(ranges...)
-            all(iszero, coeff_tuple) && continue
-            y = _primitive_int_vector(vec(Matrix{Int}(L_Γ) * collect(Int, coeff_tuple)))
-            any(!iszero, y) || continue
-            all(>=(0), y) || continue
-            support = findall(!iszero, y)
-            any(component -> all(in(component), support), components) || continue
-            key = Tuple(y)
-            key in seen && continue
-            push!(seen, key)
-            push!(candidates, y)
-        end
-
-        function component_rank(y)
-            support = findall(!iszero, y)
-            idx = findfirst(component -> all(in(component), support), components)
-            return isnothing(idx) ? typemax(Int) : minimum(components[idx])
-        end
-        sort!(
-            candidates;
-            by=y -> (
-                component_rank(y),
-                findfirst(!iszero, y),
-                count(!iszero, y),
-                sum(abs, y),
-                y,
-            ),
-        )
-        selected = Vector{Vector{Int}}()
-        for y in candidates
-            old_basis = isempty(selected) ? zeros(Int, n_rows, 0) : hcat(selected...)
-            new_basis = hcat(old_basis, y)
-            rank(Matrix{Float64}(new_basis)) > length(selected) || continue
-            push!(selected, y)
-            length(selected) == n_basis && return hcat(selected...)
-        end
-    end
-
-    return nothing
+# If Gaussian elimination yields signed totals, the cone of coefficients
+# t with (basis' * L)' * t ≥ 0 gives every admissible nonnegative species row.
+function _positive_conservation_basis(basis, L)
+    W = basis' * L
+    all(>=(0), W) && return basis
+    T = Rational{BigInt}
+    constraints = -T.(Matrix(W'))
+    cone = Polyhedra.polyhedron(Polyhedra.hrep(constraints, zeros(T, size(W, 2))), CDDLib.Library(:exact))
+    candidates = [Vector{T}(ray.a) for ray in Polyhedra.rays(cone)]
+    isempty(candidates) && throw(ArgumentError("No nonnegative basis exists for the catalytic conserved totals."))
+    coefficients = hcat(candidates...)
+    _, independent = rref_exact(coefficients)
+    length(independent) == size(basis, 2) || throw(ArgumentError(
+        "The nonnegative conserved totals do not span the catalytic conservation space.",
+    ))
+    return hcat(map(independent) do j
+        v = primitive_integer(basis * coefficients[:, j])
+        any(<(0), v' * L) ? -v : v
+    end...)
 end
 
 @inline function _rebuild_helper!(bn::Bnc)

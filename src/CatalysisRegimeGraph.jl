@@ -63,7 +63,7 @@ function _fulfill_catalysis_regimes_graph!(grh::RegimeGraph)
 end
 
 function get_catalysis_regimes_graph!(args...; kwargs...)
-    cn = get_catalysis_network(args...; kwargs...)
+    cn = _dynamic_catalysis(get_catalysis_network(args...; kwargs...))
     return _with_regime_cache_lock(cn) do
         if !isnothing(cn.vertices_graph)
             return cn.vertices_graph

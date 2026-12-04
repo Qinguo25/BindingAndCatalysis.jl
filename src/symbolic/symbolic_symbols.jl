@@ -9,12 +9,14 @@ v_sym(args...) = get_catalysis_network(args...).v_sym
 function q_cat_sym(args...)
     bn = get_binding_network(args...)
     cn = get_catalysis_network(args...)
+    cn isa SteadyStateCatalysis && return Num[]
     return bn.q_sym[1:(cn.r_v)]
 end
 
 function w_sym(args...)
     bn = get_binding_network(args...)
     cn = get_catalysis_network(args...)
+    cn isa SteadyStateCatalysis && return copy(cn.w_sym)
     return bn.q_sym[(cn.r_v + 1):(bn.d)]
 end
 

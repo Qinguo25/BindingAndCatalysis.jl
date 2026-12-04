@@ -74,7 +74,7 @@ end
 @testset "Multistability reports unclassified geometric coverage" begin
     model = minimal_model()
     update_catalysis!(model; Γ=[1 1 -1], Π=[1 0 0; 1 0 0; 0 1 0],
-        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE])
+        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE], qcat=[:tE])
     constraints = parameter_constraints(model)
     profile = multistability_profile(model; constraints, samples=100,
         max_draws=100, pair_intersections=false, mode=:asymptotic_R)

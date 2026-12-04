@@ -12,7 +12,7 @@ end
 function _logqK_from_logqcat_logwKk(
     model::Bnc, logqcat::AbstractVector{<:Real}, logwKk::AbstractVector{<:Real}
 )
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     logwKk = Float64.(logwKk)
     logqK = Vector{Float64}(undef, model.d + model.r)
     logqK[1:(cn.r_v)] .= Float64.(logqcat)
@@ -96,7 +96,7 @@ function _old_logk_from_logk(cn::CatalysisData, logk::AbstractVector{<:Real})
 end
 
 function _old_logk_from_logwKk(model::Bnc, logwKk::AbstractVector{<:Real})
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     first = cn.d_w + model.r + 1
     last = cn.d_w + model.r + cn.n_k
     return _old_logk_from_logk(cn, @view logwKk[first:last])
@@ -145,7 +145,7 @@ function qcat_traj_cat(
         ),
     )
     have_catalysis(model) || throw(ArgumentError("model has no catalysis data."))
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     input = _resolve_space_mode(input, input_logspace, :input_logspace)
     output = _resolve_space_mode(output, output_logspace, :output_logspace)
     inner_method = _resolve_qK2x_method(model, method)
@@ -330,7 +330,7 @@ function _logwKk_source(
                 "Provide either `logwKk`/`wKk` or component `w`, `K`, `k` values, not both."
             ),
         )
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     expected_wKk_len = cn.d_w + model.r + cn.n_k
 
     if !isnothing(logwKk) || !isnothing(wKk)
@@ -369,7 +369,7 @@ function _initial_logqcat(
         throw(ArgumentError("Provide exactly one of `logqcat0` or `qcat0`."))
     end
 
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     length(logqcat) == cn.r_v ||
         throw(ArgumentError("logqcat0 length must be $(cn.r_v), got $(length(logqcat))."))
     return logqcat
@@ -441,7 +441,7 @@ function simulate_catalysis_trajectory(
 end
 
 function _default_logqcat0_for_adaptation(model::Bnc, logwKk::AbstractVector{<:Real})
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     out = fill(-3.0, cn.r_v)
     for s in q_cat_symbol(model)
         i = locate_sym_qcat(model, s)
@@ -574,7 +574,7 @@ Build cached buffers used by the full `log(x)` catalysis ODE.
 function get_catalysis_param(model::Bnc, k)
     @assert have_catalysis(model) "Should fill catalysis data first"
     helper = _integration_helper!(model)
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     logk = _old_logk_from_logk(cn, log10.(Float64.(k)))
     x_scaled = Vector{Float64}(undef, model.n)
     q_scaled = Vector{Float64}(undef, model.d)
@@ -598,7 +598,7 @@ Return the in-place RHS used by `catalysis_logx`.
 function get_catalysis_ode(model::Bnc)
     @assert have_catalysis(model) "Should fill catalysis data first"
     helper = _integration_helper!(model)
-    cn = model.catalysis
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     L_nzval = Float64.(helper._LN_sparse.nzval[helper._LN_top_idx])
 
     function f(du, u, p::TimecurveParam, t)

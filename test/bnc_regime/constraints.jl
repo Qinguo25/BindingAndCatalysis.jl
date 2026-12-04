@@ -28,11 +28,12 @@ function _strict_ring_model(n::Int)
     rate_map[1:n, 2] .= 1
     rate_map[(n + 1):(2n), 1] .= 1
     rate_map[(2n + 1):(3n), 2] .= 1
+    dynamic_totals = [Symbol("tP$i") for i in 1:n]
     update_catalysis!(
         model;
         Π=Matrix{Int}(I, 3n, 3n),
         Γ=gamma_matrix,
-        q_picked=[Symbol("tP$i") for i in 1:n],
+        q_picked=dynamic_totals, qcat=dynamic_totals,
         F=rate_map,
         F0=zeros(3n),
         k_sym=[:alpha, :gamma],

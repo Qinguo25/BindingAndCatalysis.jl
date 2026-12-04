@@ -22,14 +22,14 @@ end
 
 function minimal_catalysis_model()
     model = minimal_model()
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], k_sym=[:k1, :k2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], qcat=[:tE], k_sym=[:k1, :k2])
     return model
 end
 
 function offset_catalysis_model()
     model = minimal_model()
     update_catalysis!(
-        model; Γ=[2 1 -1], Π=[1 0 0; 0 1 0; 0 0 1], q_picked=[:tE], k_sym=[:k1, :k2, :k3]
+        model; Γ=[2 1 -1], Π=[1 0 0; 0 1 0; 0 0 1], q_picked=[:tE], qcat=[:tE], k_sym=[:k1, :k2, :k3]
     )
     return model
 end

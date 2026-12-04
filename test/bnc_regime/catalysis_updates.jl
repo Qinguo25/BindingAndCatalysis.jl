@@ -43,12 +43,11 @@ end
     @test_throws ArgumentError update_catalysis!(model; Γ=vcat(Γ, [0 0 0]), Π, qcat=[1, 4])
     @test_throws DimensionMismatch update_catalysis!(model; Γ, Π, q_picked, qcat=[1, 3], w_sym=[])
     # Rows 1 and 2 are dependent. Row 4 is a binding total outside Γ.
-    for qcat in (nothing, [1], [1, 1], [1, 2], [1, 4], [1, 5], [:unknown, :other])
+    for qcat in ([1], [1, 1], [1, 2], [1, 4], [1, 5], [:unknown, :other])
         @test_throws ArgumentError update_catalysis!(model; Γ, Π, q_picked, qcat)
     end
     @test (model.L, q_symbol(model), model._definition_revision) == before
     @test model.catalysis === nothing
-    @test_throws ArgumentError Bnc(; N=[1 1 -1], Γ=[1 -1; -1 1], Π=[1 0 0; 0 1 0])
 end
 
 @testset "Rejected Catalysis Updates Preserve The Binding Definition" begin
@@ -59,7 +58,7 @@ end
 
     # q_picked used to reorder the model before the invalid F was rejected.
     @test_throws ArgumentError update_catalysis!(
-        model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qS], F=ones(1, 1),
+        model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qS], qcat=[:qS], F=ones(1, 1),
     )
     @test model.L === L_alias
     @test model.q_sym === q_alias
@@ -72,7 +71,7 @@ end
 
 @testset "Rejected Catalysis Updates Preserve Catalogs Helpers And Analyses" begin
     model = Bnc(; N=[1 1 -1], x_sym=[:E, :S, :C], q_sym=[:qE, :qS], K_sym=[:K])
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qE])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qE], qcat=[:qE])
     match_regimes!(model)
     get_regimes_graph!(model)
     BindingAndCatalysis._integration_helper!(model)
@@ -119,7 +118,7 @@ end
     # A later valid update still commits the new definition and invalidates the
     # old analysis; rollback does not permanently disable updates.
     @test update_catalysis!(
-        model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qS],
+        model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:qS], qcat=[:qS],
     ) === nothing
     @test string(first(model.q_sym)) == "qS"
     @test model.catalysis !== before.catalysis

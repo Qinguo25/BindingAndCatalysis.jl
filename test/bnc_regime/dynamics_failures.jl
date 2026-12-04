@@ -11,7 +11,7 @@
         model;
         Γ=[1 -1],
         Π=[1 0 0; 0 1 0],
-        q_picked=[:qcat],
+        q_picked=[:qcat], qcat=[:qcat],
         k_sym=[:k1, :k2],
     )
 

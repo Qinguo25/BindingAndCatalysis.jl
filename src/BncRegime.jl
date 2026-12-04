@@ -35,10 +35,11 @@ end
 Base.propertynames(::BncRegime, private::Bool=false) =
     (fieldnames(BncRegime)..., :perm, :is_stable)
 
-function get_fixed_point_perm(args...; kwargs...)
+get_fixed_point_perm(args...; kwargs...) = get_fixed_point_perm(get_bnc_regime(args...; kwargs...))
+function get_fixed_point_perm(rgm::BncRegime)
     let
-        bindperm, catalysisperm = get_bnc_perm(args...; kwargs...)
-        r_v = get_catalysis_network(args...; kwargs...).r_v
+        bindperm, catalysisperm = get_bnc_perm(rgm)
+        r_v = get_catalysis_network(rgm).r_v
         return bindperm[(r_v + 1):end], catalysisperm
     end
 end
@@ -563,6 +564,13 @@ function match_regimes!(model::Bnc; warn_singular_propagation::Bool=true)
             return nothing
         end
 
+        if model.catalysis isa SteadyStateCatalysis
+            model.BncRegimes = _steady_state_regimes(model.catalysis)
+            model._diagnostics[:bnc_regime_initialization] =
+                _bnc_regime_initialization_diagnostics(model.BncRegimes, NamedTuple[], 0)
+            return nothing
+        end
+
         find_all_regimes!(model)
         find_catalysis_regimes!(model)
 
@@ -604,7 +612,7 @@ function _build_BncRegime(
 end
 
 function _bnc_regime_initialization_diagnostics(
-    rgms::AbstractVector{BncRegime}, inconsistencies, n_removed::Integer
+    rgms::AbstractVector, inconsistencies, n_removed::Integer
 )
     return (;
         initialized=true,

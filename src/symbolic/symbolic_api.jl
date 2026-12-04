@@ -155,7 +155,7 @@ function show_equilibrium(Bnc::Bnc; kwargs...)
 end
 
 function _catalysis_dynamics(args...; reduced::Bool=false)
-    cn = get_catalysis_network(args...)
+    cn = _dynamic_catalysis(get_catalysis_network(args...))
     v = _flux_sym(args...)
     eqs = Symbolics.Equation[]
     if reduced

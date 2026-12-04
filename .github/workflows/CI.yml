@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - steady-state-flux-regimes
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -14,6 +15,8 @@ concurrency:
 jobs:
   test:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
+    env:
+      JULIA_NUM_THREADS: ${{ matrix.version == '1.13' && '2' || '1' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created

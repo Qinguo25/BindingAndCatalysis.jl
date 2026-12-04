@@ -433,7 +433,7 @@ function assign_bnc_regime_wKk(
 )
     for rgm in get_bnc_regimes(model)
         C, C0, nlt = get_C_C0_nullity_wKk(rgm)
-        nlt <= max_nullity || continue
+        (model.catalysis isa SteadyStateCatalysis ? get_nullity(rgm) : nlt) <= max_nullity || continue
         condition_contains(C, C0, nlt, logwKk; tol=tol) && return get_bnc_index(rgm)
     end
     return 0

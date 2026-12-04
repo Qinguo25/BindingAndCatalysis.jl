@@ -37,7 +37,8 @@ Bnc model
   │   ├─ CatalysisRegime
   │   └─ catalysis RegimeGraph
   ├─ Binding-Catalysis fixed-point layer
-  │   ├─ BncRegime = BindRegime × CatalysisRegime
+  │   ├─ SteadyStateRegime for the selected active fluxes
+  │   ├─ BncRegime = BindRegime × CatalysisRegime for explicit qcat
   │   ├─ Bnc RegimeGraph
   │   └─ stability / fixed-point conditions
   ├─ Linear BNC control layer
@@ -67,7 +68,7 @@ Responsibilities:
 
 - Store sparse `L` and `N` matrices.
 - Store `x_sym`, `q_sym`, `K_sym`, and catalysis-related symbols.
-- Store `catalysis::Union{Nothing,CatalysisData}`.
+- Store the attached catalytic definition for dynamics or steady-state analysis.
 - Cache `BindRegimes`, `BncRegimes`, and the binding regime graph. Attached
   `CatalysisData` owns the catalysis graph; Bnc regime graphs are ephemeral.
 - Cache numerical integration helpers and low-rank matrix helpers.
@@ -136,7 +137,7 @@ The steady-state balance-row count is exposed as
 `balance_equality_count(rgm)`. It is not a matrix-kernel nullity, so
 `get_nullity` is reserved for binding and Bnc regimes.
 
-Attaching catalysis is a model-changing operation: `update_catalysis!` may
+Attaching catalysis with explicit `qcat` is a model-changing operation: `update_catalysis!` may
 reorder or replace the parent `Bnc.L` rows and `q_sym`, then clears the model's
 binding/Bnc-derived caches. Previously returned regimes, graphs, classifiers,
 and `SIMOPaths` are not generation-checked and must be discarded after this
@@ -222,12 +223,19 @@ $$
 \log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
 $$
 
-`q_picked` names the input rows of `Γ`. With all model totals represented
-in binding-total order, callers can omit `q_picked` and supply only `qcat`.
-`qcat` selects an ordered basis of `rank(Γ)` independent rows, which form
-`S`. An explicit `q_picked` can serve as this basis when `Γ` has full row
-rank. `w` contains the induced conserved combinations and unaffected totals.
+`q_picked` names the input rows of `Γ` and may be omitted for a full
+matrix in binding-total order. Omitting `qcat` selects steady-state analysis
+in the original binding coordinates. The selected columns of `Γ` determine
+the conserved totals `w`. Every nonzero row supplies a balance after dominance
+selection. A one-sided row rules out a positive steady state. Regimes select
+a unique dominant species in each conserved total and a unique flux on each
+side of each balance. Structural ties can leave the catalog empty even when
+a finite positive steady state exists. `active_fluxes` selects original columns
+by index or flux name, defaults to all columns, and accepts an empty selection
+for the binding-only limit.
 
+With explicit `qcat`, its ordered independent rows form `S`, and the
+induced conserved combinations and unaffected totals form `w`.
 The reduced dynamics are
 
 $$
@@ -1213,6 +1221,9 @@ files that depend on methods loaded later.
   legacy volume storage.
 - `src/CatalysisRegime.jl`: catalysis regime construction and conditions.
 - `src/BncRegime.jl`: Bnc regime matching, fixed-point conditions, stability.
+- `src/steady_state_catalysis.jl`: active fluxes and their conserved totals.
+- `src/steady_state_regimes.jl`: joint dominance choices, species maps, and
+  parameter conditions for steady-state-only regimes.
 - `src/BncControl.jl`: BNC linear control models, control metrics,
   steady-state invariance, input responsiveness, and H_bd provenance helpers.
 

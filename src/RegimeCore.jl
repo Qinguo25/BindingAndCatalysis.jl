@@ -32,7 +32,7 @@ export bnc_regime_diagnostics
 
 Return the binding network associated with a regime or the model itself.
 """
-get_binding_network(model::CatalysisData) = model.bn
+get_binding_network(model::Union{CatalysisData,SteadyStateCatalysis}) = model.bn
 get_binding_network(model::Bnc, args...) = model
 
 get_binding_network(rgm::CatalysisRegime) = get_binding_network(rgm.network)
@@ -42,7 +42,11 @@ get_binding_network(rgm::BncRegime, args...) = get_binding_network(rgm.bind_rgm)
 """
     get_catalysis_network(model::CatalysisData) -> CatalysisData
 """
-get_catalysis_network(model::CatalysisData) = model
+get_catalysis_network(model::Union{CatalysisData,SteadyStateCatalysis}) = model
+_dynamic_catalysis(cn::CatalysisData) = cn
+_dynamic_catalysis(::SteadyStateCatalysis) = throw(ArgumentError(
+    "This operation requires dynamic coordinates. Supply qcat when attaching catalysis, or use get_bnc_regimes for steady-state dominance.",
+))
 function get_catalysis_network(model::Bnc, args...)
     let
         if isnothing(model.catalysis)
@@ -247,6 +251,8 @@ function get_Lcat(model)
     if isnothing(cn)
         @warn "Model does not contain a catalysis network. Returning an empty sparse matrix for Lcat."
         return spzeros(Int, 0, bn.n)
+    elseif cn isa SteadyStateCatalysis
+        return cn.w_matrix
     else
         r_v = cn.r_v
         return bn.L[(r_v + 1):end, :]
@@ -367,6 +373,7 @@ function get_bnc_regime(rgm::BncRegime; kwargs...)::BncRegime
 end
 
 function get_bnc_regime(model::Bnc, bind, cat; check::Bool=false)
+    _dynamic_catalysis(get_catalysis_network(model))
     ensure_bnc_regimes!(model)
     idx = get_bnc_idx(model, bind, cat; check=check)
     rgm = model.BncRegimes[idx]
@@ -382,7 +389,8 @@ end
 
 get_binding_perm(args...; kwargs...) = copy(get_binding_regime(args...; kwargs...).perm)
 get_catalysis_perm(args...; kwargs...) = copy(get_catalysis_regime(args...; kwargs...).perm)
-get_bnc_perm(args...; kwargs...) = get_bnc_regime(args...; kwargs...).perm
+get_bnc_perm(args...; kwargs...) = get_bnc_perm(get_bnc_regime(args...; kwargs...))
+get_bnc_perm(rgm::BncRegime) = rgm.perm
 get_steady_state_perm(args...; kwargs...) = get_fixed_point_perm(args...; kwargs...)
 
 function get_binding_perm(Bnc::Bnc, perm::Union{AbstractVector, Tuple}; check::Bool=false)

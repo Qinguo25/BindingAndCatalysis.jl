@@ -157,7 +157,7 @@ end
         [get_idx(source)]
 
     update_catalysis!(birthdeath; Γ=[1 -1], Π=[1 0 0; 0 1 0],
-        q_picked=[:tE], k_sym=[:new_birth, :new_death])
+        q_picked=[:tE], qcat=[:tE], k_sym=[:new_birth, :new_death])
     @test_throws ArgumentError analyze_regimes(catalysis)
     @test analysis.coordinate_system === :wKk
     @test analysis.parameter_coordinates === analysis.constraints.parameter_coordinates

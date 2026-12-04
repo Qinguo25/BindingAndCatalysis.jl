@@ -13,7 +13,7 @@ export balance_equality_count
 #-------------------------------------------------------------------------------------------------------------------------------------
 
 function find_catalysis_regimes!(args...; kwargs...)
-    return find_catalysis_regimes!(get_catalysis_network(args...; kwargs...))
+    return find_catalysis_regimes!(_dynamic_catalysis(get_catalysis_network(args...; kwargs...)))
 end
 find_all_regimes!(model::CatalysisData) = find_catalysis_regimes!(model)
 function find_catalysis_regimes!(model::CatalysisData)

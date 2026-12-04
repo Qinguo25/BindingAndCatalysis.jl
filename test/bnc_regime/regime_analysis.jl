@@ -82,7 +82,7 @@ end
     @test first(analysis) === geometry
     @test refreshed === calc_R(analysis; method=:deterministic)
 
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], k_sym=[:k1, :k2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], qcat=[:tE], k_sym=[:k1, :k2])
     @test_throws ArgumentError calc_R(analysis; method=:integration)
     @test_throws ArgumentError get_regimes(analysis)
     @test_throws ArgumentError analysis[1]
@@ -193,7 +193,7 @@ end
 @testset "Structural Rate Ties Retain Geometric Support" begin
     model = minimal_model()
     update_catalysis!(model; Γ=[1 1 -1], Π=[1 0 0; 1 0 0; 0 1 0],
-        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE])
+        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE], qcat=[:tE])
     analysis = analyze_regimes(model)
     tied = filter(rr -> rr.feasible && rr.full_dim && rr.boundary_only, analysis)
     @test !isempty(tied)

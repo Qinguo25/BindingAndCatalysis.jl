@@ -649,8 +649,9 @@ $$
 | `Π` | `nflux × length(x_picked)` | Exponents of picked species; rows follow flux order |
 | `x_picked` | Species selectors in `Π` column order | Omit only when `Π` already has `model.n` columns |
 | `Γ` | One row per specified total, one column per flux | Positive entries produce the corresponding total and negative entries consume it |
-| `q_picked` | Totals naming the rows of `Γ` in order | With one row per model total in `q_symbol(model)` order, `qcat` alone suffices |
-| `qcat` | Ordered dynamic totals selected from the rows of `Γ` | Select `rank(Γ)` independent rows. An explicit `q_picked` also selects the dynamic totals if `Γ` has full row rank |
+| `q_picked` | Totals naming the rows of `Γ` in order | Omit when all totals occur in binding-total order |
+| `qcat` | Ordered independent totals for reduced dynamics | Omit for steady-state regimes. Supply a row basis of `Γ` for trajectories, stability, or linear control |
+| `active_fluxes` | Steady-state selection by original flux indices or names | Defaults to all fluxes. An empty list disables all catalytic fluxes |
 | `F` | `nflux × nrate` | Independent log rates to per-flux log prefactors; default identity |
 | `F0` | Length `nflux` | Log10 prefactor offsets; default zero |
 | `k_sym` | Length `nrate` | Independent rate names, not necessarily one per flux |
@@ -680,6 +681,24 @@ Thus `w_sym=[:qTS]` does not mean that `w` has only one coordinate. The
 constructor may reorder and replace total rows. Always inspect the resulting
 symbols/equations before preparing numerical vectors; preserve the domain
 `0<qP<qTS` for finite binding states in this example.
+
+### Steady-state flux selection
+
+Omit `qcat` to analyze steady states directly, even when naming the rows of
+`Γ` with `q_picked`. Use `active_fluxes` in this mode. The model balances
+every nonzero row of the selected flux columns, including dependent rows,
+after choosing the dominant positive and negative terms. A row with terms
+of only one sign rules out a positive steady state. The catalog lists only
+strict single-winner regimes. If two terms tie throughout the admissible
+states, a finite positive steady state can exist even when the catalog is empty.
+
+For $A⇌B⇌C$, enabling just $A⇌B$ gives $k_{AB}A=k_{BA}B$ and conserves
+$A+B$ and $C$. If $k_{AB}<k_{BA}$, $A$ dominates $A+B$. If
+$k_{AB}>k_{BA}$, $B$ dominates it. Both regimes have the same flux balance.
+The [runnable example](examples/steady_state_fluxes.jl) obtains both with
+`get_bnc_regimes`. Use `w_symbol` and `wKk_symbol` for coordinate order,
+`get_affine_wKk2x` for a regular regime's species map, and
+`get_C_C0_nullity_xk` or `get_C_C0_nullity_wKk` for its conditions.
 
 ### Shared rates and numerical parameter changes
 

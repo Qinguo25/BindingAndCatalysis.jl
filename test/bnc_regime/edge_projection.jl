@@ -7,7 +7,7 @@ function _edge_projection_model(; F=nothing, F0=nothing)
         K_sym=[:K1, :K3],
         Γ=[1 -1],
         Π=[0 0 0 1 0; 0 0 1 0 0],
-        q_picked=[:qS2],
+        q_picked=[:qS2], qcat=[:qS2],
         k_sym=[:k1, :kr],
         F=F,
         F0=F0,

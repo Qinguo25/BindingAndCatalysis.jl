@@ -139,7 +139,7 @@ end
 @testset "BNC Asymptotic Filtering Uses Both Source Components" begin
     model = Bnc(; N=[1 1 -1 0; 0 1 1 -1],
         L=[1 0 1 1; 0 1 1 2])
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0; 0 1 0 0], q_picked=[1])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0; 0 1 0 0], q_picked=[1], qcat=[1])
     catalog = get_bnc_regimes(model; feasible=nothing)
     expected_true = filter(rgm -> all(is_asymptotic(rgm)), catalog)
     expected_false = filter(rgm -> !all(is_asymptotic(rgm)), catalog)

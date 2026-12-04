@@ -100,7 +100,7 @@
             Π=Matrix{Int}(I, 3, 3),
             F=reshape([1, 1, 1], 3, 1),
             F0=[-1, 0, 0],
-            q_picked=[:tE],
+            q_picked=[:tE], qcat=[:tE],
             k_sym=[:k],
         )
 

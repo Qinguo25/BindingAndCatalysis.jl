@@ -386,9 +386,9 @@ function _build_reduced_xk_bnc_regimes_graph!(model::Bnc)
 end
 
 function get_bnc_regimes_graph!(model::Bnc)
+    cn = _dynamic_catalysis(get_catalysis_network(model))
     match_regimes!(model)
     rgms = model.BncRegimes
-    cn = get_catalysis_network(model)
     _has_nontrivial_k_constraints(cn) && return _build_reduced_xk_bnc_regimes_graph!(model)
 
     n_bind = n_bind_regimes(model)

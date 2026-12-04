@@ -315,7 +315,7 @@ end
     ]
     N = [1 1 -1]
     model = Bnc(; L=L, N=N, x_sym=[:E, :S, :C], q_sym=[:tS, :tE], K_sym=[:K])
-    update_catalysis!(model; Γ=[1 -1], Π=[0 0 1; 0 1 0], q_picked=[:tS], k_sym=[:β, :γ])
+    update_catalysis!(model; Γ=[1 -1], Π=[0 0 1; 0 1 0], q_picked=[:tS], qcat=[:tS], k_sym=[:β, :γ])
 
     find_all_regimes!(model)
     find_catalysis_regimes!(model)
@@ -342,7 +342,7 @@ end
         model;
         Γ=[1 -1],
         Π=[1 0 0; 0 1 0],
-        q_picked=[:tE],
+        q_picked=[:tE], qcat=[:tE],
         F=reshape([1, 1], 2, 1),
         F0=zeros(2),
         k_sym=[:κ],
@@ -387,7 +387,7 @@ end
     ]
 
     update_catalysis!(
-        model; Π=Pi, Γ=Gamma, q_picked=[1, 2], F=F, F0=zeros(6), k_sym=[:gamma, :beta]
+        model; Π=Pi, Γ=Gamma, q_picked=[1, 2], qcat=[1, 2], F=F, F0=zeros(6), k_sym=[:gamma, :beta]
     )
     match_regimes!(model)
 
@@ -428,7 +428,7 @@ end
 
 @testset "High-Nullity Binding-Catalysis Regimes Keep Consistency" begin
     model = sparse_singular_model()
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0 0 0; 0 1 0 0 0 0], q_picked=[1], k_sym=[:k1, :k2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0 0 0; 0 1 0 0 0 0], q_picked=[1], qcat=[1], k_sym=[:k1, :k2])
     match_regimes!(model)
 
     bind_high = filter(
@@ -448,7 +448,7 @@ end
     @test length(H0_low) == model.n
 
     high_model = sparse_singular_model()
-    update_catalysis!(high_model; Γ=[1 -1], Π=[1 0 0 0 0 0; 1 0 0 0 0 0], q_picked=[1], k_sym=[:k1, :k2])
+    update_catalysis!(high_model; Γ=[1 -1], Π=[1 0 0 0 0 0; 1 0 0 0 0 0], q_picked=[1], qcat=[1], k_sym=[:k1, :k2])
     match_regimes!(high_model)
 
     consistency_only = filter(r -> r.nlt > 1, get_bnc_regimes(high_model))
