@@ -87,7 +87,7 @@
     @test get_dynamic_regime(model, bind_perm, cat_perm) === bnc_rgm
     @test get_binding_perm(bnc_rgm) == bind_perm
     @test get_catalysis_perm(bnc_rgm) == cat_perm
-    @test get_idx(bnc_rgm) == get_idx(model, bind_perm, cat_perm)
+    @test get_idx(bnc_rgm) == get_dynamic_regime_index(model, bind_perm, cat_perm)
     @test occursin("dominant mode", sprint(show, MIME"text/plain"(), bnc_rgm))
     @test occursin("nullity", sprint(show, MIME"text/plain"(), bnc_rgm))
     @test occursin("asymptotic", sprint(show, MIME"text/plain"(), bnc_rgm))
@@ -391,7 +391,7 @@ end
     @test length(get_dynamic_regimes(model)) == 16
     @test count(!is_feasible, get_dynamic_regimes(model; feasible=nothing)) == 48
 
-    grh = get_bnc_regimes_graph!(model)
+    grh = dynamic_regime_graph(model)
     n_bind = n_bind_regimes(model)
     edges = [
         (i, e.to) for i in eachindex(grh.neighbors) for e in grh.neighbors[i] if i < e.to

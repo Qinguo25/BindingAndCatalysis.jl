@@ -1,4 +1,4 @@
-export get_bnc_regimes_graph!, get_neighbor_graph_qKk, get_neighbor_graph_wKk
+export dynamic_regime_graph, get_bnc_regimes_graph!, get_neighbor_graph_qKk, get_neighbor_graph_wKk
 
 function _sparse_dot(c::SparseVector, v)
     s = zero(eltype(v))
@@ -383,7 +383,8 @@ function _build_reduced_xk_bnc_regimes_graph!(model::Bnc, rgms)
     return grh
 end
 
-function get_bnc_regimes_graph!(model::Bnc)
+"""Build the graph of matched binding/flux regimes in the explicit `qcat` chart."""
+function dynamic_regime_graph(model::Bnc)
     cn = _dynamic_catalysis(get_catalysis_network(model))
     rgms = _dynamic_bnc_regimes_data(model)
     _has_nontrivial_k_constraints(cn) && return _build_reduced_xk_bnc_regimes_graph!(model, rgms)
@@ -455,8 +456,10 @@ function get_neighbor_graph_wKk(grh::RegimeGraph; kwargs...)
 end
 
 function get_neighbor_graph_qKk(model::Bnc; kwargs...)
-    return get_neighbor_graph_qKk(get_bnc_regimes_graph!(model); kwargs...)
+    return get_neighbor_graph_qKk(dynamic_regime_graph(model); kwargs...)
 end
 function get_neighbor_graph_wKk(model::Bnc; kwargs...)
-    return get_neighbor_graph_wKk(get_bnc_regimes_graph!(model); kwargs...)
+    return get_neighbor_graph_wKk(dynamic_regime_graph(model); kwargs...)
 end
+
+get_bnc_regimes_graph!(model::Bnc) = dynamic_regime_graph(model)

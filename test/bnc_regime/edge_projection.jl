@@ -82,7 +82,7 @@ end
 @testset "BNC facet projection preserves singular compatibility offsets" begin
     B = BindingAndCatalysis
     model = _edge_projection_model()
-    graph = get_bnc_regimes_graph!(model)
+    graph = dynamic_regime_graph(model)
     @test string.(wKk_symbol(model)) == ["qE1", "qS", "K1", "K3", "k1", "kr"]
 
     # Recover the original C1 >= 2D source row from a reversed, scaled
@@ -224,7 +224,7 @@ end
     model = _edge_projection_model(;
         F=[2 0; 0 3], F0=[exact_log10(3), exact_log10(5)]
     )
-    graph = get_bnc_regimes_graph!(model)
+    graph = dynamic_regime_graph(model)
     # old k1 = 3*k1^2 and old kr = 5*kr^3. The first compatibility
     # equation is qE1/qS = 5*kr^3/(3*k1^2); the second is rate independent.
     expectations = (

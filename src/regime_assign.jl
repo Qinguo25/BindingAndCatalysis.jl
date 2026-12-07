@@ -1,6 +1,7 @@
 export assign_regime, assign_regime_qK, assign_regime_x
 export assign_regime_index, assign_regime_qK_index, assign_regime_x_index
 export condition_contains, solve_logx_checked, assign_bnc_regime_wKk, assign_dynamic_regime_wKk
+export matching_steady_state_regimes, matching_dynamic_regimes
 
 #-----------------------------------------------------------------
 # Functions for assigning vertices
@@ -397,13 +398,16 @@ Alias for `assign_regime_qK`.
 assign_regime(args...; kwargs...) = assign_regime_qK(args...; kwargs...)
 assign_regime_index(args...; kwargs...) = assign_regime_qK_index(args...; kwargs...)
 
+function _contains_condition_residuals(values, neq, tol)
+    return all(v -> abs(v) <= tol, @view(values[1:neq])) &&
+           all(v -> v >= -tol, @view(values[(neq+1):end]))
+end
+
 function condition_contains(
-    C, C0, nullity::Integer, z::AbstractVector{<:Real}; tol::Float64=1e-8
+    C, C0, nullity::Integer, z::AbstractVector{<:Real}; tol::Real=1e-8
 )
-    vals = Vector{Float64}(C * z .+ C0)
-    nullity > 0 && any(abs.(vals[1:nullity]) .> tol) && return false
-    length(vals) > nullity && any(vals[(nullity + 1):end] .< -tol) && return false
-    return true
+    values = Vector{Float64}(C * z .+ C0)
+    return _contains_condition_residuals(values, nullity, float(tol))
 end
 
 function solve_logx_checked(
@@ -428,34 +432,103 @@ function solve_logx_checked(
     return logx
 end
 
+function _wKk_condition(logwKk, tol, exact)
+    if exact
+        log_primes = Dict{Int,Rational{BigInt}}()
+        # AbstractIrrational values need a numeric approximation before conversion.
+        as_number(x) = x isa AbstractIrrational ? BigFloat(x) : x
+        point = convert(Vector{Rational{BigInt}}, _steady_offsets((as_number(x) for x in logwKk), log_primes))
+        tolerance = Rational{BigInt}(as_number(tol))
+        return (C, offsets, neq) -> _contains_condition_residuals(
+            C * point + _steady_offsets(offsets, log_primes), neq, tolerance)
+    end
+    float_point = eltype(logwKk) <: AbstractFloat ? logwKk : Vector{Float64}(logwKk)
+    return (C, offsets, neq) -> condition_contains(C, offsets, neq, float_point; tol)
+end
+
+function _wKk_matches(model, regimes, logwKk, tol::Real, max_nullity::Union{Nothing,Integer};
+                      first_hit=false)
+    cn = _steady_catalysis(model)
+    expected = length(cn.w_sym) + cn.bn.r + length(cn.k_sym)
+    length(logwKk) == expected || throw(DimensionMismatch(
+        "Expected $expected logwKk coordinates, got $(length(logwKk))."))
+    all(x -> x isa ExactLogExpr || (x isa Real && isfinite(x)), logwKk) ||
+        throw(ArgumentError("logwKk coordinates must be finite real numbers."))
+    if tol isa ExactLogExpr
+        tol = only(_steady_offsets((tol,), Dict{Int,Rational{BigInt}}()))
+    end
+    isfinite(tol) && tol >= 0 || throw(ArgumentError("tol must be finite and nonnegative."))
+    isnothing(max_nullity) || max_nullity >= 0 || throw(ArgumentError("max_nullity must be nonnegative."))
+
+    physical = eltype(regimes) === SteadyStateRegime
+    # Pixel assignment traditionally uses floating-point residuals and tolerance.
+    fast_assignment = first_hit && eltype(logwKk) <: AbstractFloat && tol > 0
+    contains = _wKk_condition(logwKk, tol, physical && !fast_assignment)
+    return Iterators.filter(regimes) do rgm
+        physical && !isnothing(max_nullity) && get_nullity(rgm) > max_nullity && return false
+        C, offsets, neq = get_C_C0_nullity_wKk(rgm)
+        !physical && !isnothing(max_nullity) && neq > max_nullity && return false
+        return contains(C, offsets, neq)
+    end
+end
+
+"""
+    matching_steady_state_regimes(model; logwKk, tol=0, max_nullity=nothing)
+
+Return every physical steady-state dominance region whose closed parameter
+image contains the base-10 logarithms in `logwKk`, in catalog order. Coordinates follow
+`wKk_symbol(model)`. Shared boundaries and singular regions are included.
+`tol` is an absolute tolerance on each condition residual. The default uses
+the rational geometry of the physical catalog, including its high-precision
+approximations for prime logarithms. Set `max_nullity` to limit the nullity
+of the species equations.
+"""
+function matching_steady_state_regimes(model::Bnc; logwKk::AbstractVector,
+                                       tol::Real=0, max_nullity::Union{Nothing,Integer}=nothing)
+    return collect(_wKk_matches(model, get_steady_state_regimes(model), logwKk, tol, max_nullity))
+end
+
+"""
+    matching_dynamic_regimes(model; logwKk, tol=1e-8, max_nullity=nothing)
+
+Return all feasible matched regimes of the explicit dynamic chart whose
+closed parameter conditions accept the base-10 logarithms in `logwKk`, in catalog order. Coordinates
+follow `wKk_symbol(model)`. The dynamic conditions use floating-point
+residuals. `tol` applies to each residual. Set `max_nullity` to limit the
+number of parameter equalities.
+"""
+function matching_dynamic_regimes(model::Bnc; logwKk::AbstractVector,
+                                  tol::Real=1e-8, max_nullity::Union{Nothing,Integer}=nothing)
+    return collect(_wKk_matches(model, get_dynamic_regimes(model), logwKk, tol, max_nullity))
+end
+
+function _first_wKk_id(matches)
+    for rgm in matches
+        return get_idx(rgm)
+    end
+    return 0
+end
+
 """
     assign_bnc_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
 
 Return the first compatible physical steady-state regime ID, or zero if none
 matches. `max_nullity` limits the nullity of the species equations.
 """
-function assign_bnc_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real}; kwargs...)
-    return _assign_first_wKk(get_bnc_regimes(model), logwKk; kwargs...)
+function assign_bnc_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real};
+                               tol::Real=1e-8, max_nullity::Integer=0)
+    return _first_wKk_id(_wKk_matches(model, get_steady_state_regimes(model), logwKk, tol, max_nullity; first_hit=true))
 end
 
 """
     assign_dynamic_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
 
-Look up a matched regime in the explicit dynamic chart. As in the original
-dynamic catalog, `max_nullity` limits the number of parameter equalities.
+Return the first compatible matched regime ID in the explicit dynamic chart,
+or zero if none matches. `max_nullity` limits the number of parameter equalities.
 """
-function assign_dynamic_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real}; kwargs...)
-    return _assign_first_wKk(get_dynamic_regimes(model), logwKk; kwargs...)
-end
-
-function _assign_first_wKk(regimes, logwKk; tol::Float64=1e-8, max_nullity::Integer=0)
-    for rgm in regimes
-        C, C0, neq = get_C_C0_nullity_wKk(rgm)
-        nullity = rgm isa SteadyStateRegime ? get_nullity(rgm) : neq
-        nullity <= max_nullity || continue
-        condition_contains(C, C0, neq, logwKk; tol) && return get_bnc_index(rgm)
-    end
-    return 0
+function assign_dynamic_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real};
+                                   tol::Real=1e-8, max_nullity::Integer=0)
+    return _first_wKk_id(_wKk_matches(model, get_dynamic_regimes(model), logwKk, tol, max_nullity; first_hit=true))
 end
 
 function _assign_regime_qK_fallback_index(

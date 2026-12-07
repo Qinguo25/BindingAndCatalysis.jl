@@ -469,6 +469,13 @@ get_C_C0_nullity_qK(rgm)
 
 ## 8. Regime Graphs and Visualization
 
+| Catalog | Graph | Geometry |
+| --- | --- | --- |
+| Binding | `get_regimes_graph!(model)` | `:x`, `:qK` |
+| Component fluxes | `get_catalysis_regimes_graph!(model)` | `:v`, `:xk` |
+| Physical steady states | `steady_state_regime_graph(model)` | Adjacent source cells in realizable $\log(x,v)$ and [their shared facet's parameter image](#shared-facets-and-parameter-coverage) in $\log(w,K,k)$ |
+| Matched dynamic regimes | `dynamic_regime_graph(model)` | `:xk`, `:qKk`, `:wKk` for the explicit `qcat` chart |
+
 Build the binding regime graph:
 
 ```julia
@@ -685,7 +692,7 @@ symbols/equations before preparing numerical vectors; preserve the domain
 
 ### Steady-state flux selection
 
-`get_bnc_regimes(model)` uses only the conserved totals `w` and physical flux
+`get_steady_state_regimes(model)` uses only the conserved totals `w` and physical flux
 balances. The same catalog and IDs apply for the same active fluxes whether
 or not a reduced dynamic chart is selected with `qcat`. The model balances
 every nonzero row of the selected flux columns, including dependent rows,
@@ -698,7 +705,7 @@ For $A⇌B⇌C$, enabling just $A⇌B$ gives $k_{AB}A=k_{BA}B$ and conserves
 $A+B$ and $C$. If $k_{AB}<k_{BA}$, $A$ dominates $A+B$. If
 $k_{AB}>k_{BA}$, $B$ dominates it. Both regimes have the same flux balance.
 The [runnable example](examples/steady_state_fluxes.jl) obtains both with
-`get_bnc_regimes`. Use `w_symbol` and `wKk_symbol` for coordinate order,
+`get_steady_state_regimes`. Use `w_symbol` and `wKk_symbol` for coordinate order,
 `get_affine_wKk2x` for a regular regime's species map, and
 `get_C_C0_nullity_xk` or `get_C_C0_nullity_wKk` for its conditions.
 
@@ -715,7 +722,9 @@ Parameter images can overlap for branches that share no source facet.
 For $\dot x=1+x^2-kx$, the two dominant balances give $x=1/k$ and $x=k$.
 Their source branches meet at $x=k=1$. The wall projects to $\log_{10}k=0$,
 and both cells project to the same half-line $\log_{10}k\geq0$, giving
-`wall.kind == :fold`. The finite equation has its double root at $k=2$.
+`wall.kind == :fold`. At $k=1.5$ both closures contain the point, but
+$x^2-1.5x+1=0$ has no real root. The double root first appears at $k=2$.
+Use `finite_steady_states` to find isolated positive equilibria at fixed parameters.
 
 Opposite sides in a common projected affine hull give `:through`.
 `:distinct_hulls` indicates different projected affine hulls. With `:collapse`,
@@ -724,8 +733,7 @@ at least one cell has the same projected dimension as its wall.
 Over a uniform log box $-1\leq\log_{10}k\leq1$, either branch covers half
 the interval, and selecting both still gives $R_{\rm idx}=1/2$.
 `calc_R` measures the union of the selected parameter images, counting
-overlap once. Pass the physical cell objects to select the same catalog with
-or without a dynamic chart:
+overlap once. Pass the matching objects directly to select both branches.
 
 ```julia
 fold_model = Bnc(N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 -1],
@@ -733,10 +741,17 @@ fold_model = Bnc(N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 -1],
 report = steady_state_regime_graph(fold_model)
 only(values(report.walls)).kind  # :fold
 
-cells = get_bnc_regimes(fold_model)
+cells = matching_steady_state_regimes(fold_model; logwKk=[log10(1.5)])
+get_idx.(cells)  # IDs of both physical cells
 coverage = calc_R(fold_model; regimes=cells, box=([-1.0], [1.0]), method=:deterministic)
 coverage.R  # 0.5
 ```
+
+On catalytic models, `calc_R(model)` uses the physical steady-state catalog,
+including when `qcat` supplies a dynamic chart. With both catalogs, identify
+the catalog when passing integer IDs, for example
+`calc_R(model; catalog=:steady_state, regimes=[1])`. Use `catalog=:dynamic`
+for the matched dynamic catalog. Regime objects carry their own catalog.
 
 Box axes follow `wKk_symbol(model)` for unconstrained parameters. With external
 constraints the denominator is the allowed region in the chosen coordinates.
@@ -747,12 +762,12 @@ checks the shared wall and the finite-box fraction.
 ### Local stability under strong dominance
 
 `regime_stability(rgm; max_vertices=256)` returns `:stable`, `:unstable`, or
-`:unknown` for a physical cell from `get_bnc_regimes`. The verdict describes
+`:unknown` for a physical cell from `get_steady_state_regimes`. The verdict describes
 small perturbations at fixed conserved totals, **if a positive steady state
 exists and the selected terms dominate sufficiently strongly**. A zero-dimensional
 conservation class is `:stable` by convention because it has no available
 perturbation direction. To select cells by verdict, use
-`get_bnc_regimes(model; stability=:stable, max_vertices=256)`.
+`get_steady_state_regimes(model; stability=:stable, max_vertices=256)`.
 
 Let $J$ be the physical time Jacobian on the conservation class. For a
 regular regime, a negative sign of $\det(-J)$ certifies instability.
@@ -819,8 +834,8 @@ model concurrently with enumeration or reads.
 
 ## 10. Catalysis and BNC Regimes
 
-For physical steady states use `get_bnc_regimes(model)` and fetch a catalog
-entry by `get_bnc_regime(model, idx)`. Section 9 gives a [runnable
+For physical steady states use `get_steady_state_regimes(model)` and fetch a catalog
+entry by `get_steady_state_regime(model, idx)`. Section 9 gives a [runnable
 example](#steady-state-flux-selection). For parameter-domain geometry use
 `get_polyhedron(r; chart=:wKk)`, including at singular regimes.
 
@@ -842,6 +857,8 @@ bnc_rgm = get_dynamic_regime(model, get_idx(bnc_rgm))
 `balance_equality_count` counts the steady-state balance equalities of the
 component flux regime. To select a matched pair by its component indices,
 use `get_dynamic_regime(model, bind_idx, cat_idx)`.
+`get_dynamic_regime_index(model, bind_idx, cat_idx)` returns its integer ID,
+which is also the vertex number in `dynamic_regime_graph(model)`.
 
 Access component regimes:
 
@@ -1020,17 +1037,22 @@ The provenance tags are:
 For a derivative at a specific finite operating point, use `logder_x_qK` from
 Section 4 rather than interpreting a provenance tag as a finite-state solve.
 
-Assign a `wKk` point to a BNC regime:
+To find every regime covering a parameter point, pass base-10 logarithms in
+`wKk_symbol(model)` order. On the Section 9 model, `z` below fixes all
+physical totals, binding constants and rates in that vector to one.
 
 ```julia
-idx = assign_bnc_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
+z = zeros(length(wKk_symbol(model)))
+cells = matching_steady_state_regimes(model; logwKk=z)
+matched = matching_dynamic_regimes(model; logwKk=z)  # requires qcat
+get_idx.(cells), get_idx.(matched)                    # IDs within each catalog
 ```
 
-The returned value is the physical steady-state catalog index for
-`get_bnc_regime(model, idx)`. Use `assign_dynamic_regime_wKk` when the
-result will index the dynamic matched catalog or its graph. A return value `0`
-means no qualifying closure was found; check it before fetching a regime.
-If several qualify, the helper returns the first matching catalog entry.
+Each query returns objects in catalog order. It includes boundary ties and
+lower-dimensional supports by default and returns an empty vector when no
+closure qualifies. To select one representative ID, use
+`assign_bnc_regime_wKk` for the physical catalog or `assign_dynamic_regime_wKk`
+for the dynamic catalog. Those helpers return the first qualifying ID or `0`.
 
 Plot a BNC partition:
 
@@ -2046,16 +2068,16 @@ get_binding_perms(model)
 get_catalysis_regime(model, idx)
 get_catalysis_regimes(model)
 
-get_bnc_regime(model, idx)
-get_bnc_regimes(model)
+get_steady_state_regime(model, idx)
+get_steady_state_regimes(model)
 ```
 
 Recommended rules:
 
-- Use `get_bnc_regime` / `get_bnc_regimes` for physical steady-state regimes.
+- Use `get_steady_state_regime` / `get_steady_state_regimes` for physical steady-state regimes.
 - Use `get_dynamic_regime` / `get_dynamic_regimes` for the matched dynamic catalog.
 - Use `get_catalysis_regime` / `get_catalysis_regimes` for catalysis regimes.
-- Prefer explicit `binding`, `catalysis`, and `bnc` names in user-facing code.
+- Use `get_idx.(regimes)` for the integer IDs of a vector of regime objects.
 
 ## 17. Common Issues
 
@@ -2208,6 +2230,16 @@ draw_graph(grh; chart=:qK)
 
 ## 19. Dominance Labels and Constrained Analysis
 
+For a physical cell `r = get_steady_state_regime(model, id)`, let
+`labels = dominance_labels(r)`. Each entry in `labels.w` identifies the
+winning species for a conserved total. Entries in `labels.f_plus` and
+`labels.f_minus` identify the winning flux on each
+side of every active balance. Read `balance_total` for the original binding
+total and `source_index` for the original input flux column, including after
+flux selection. `show_condition_wKk(r; log_space=false)` displays equalities
+and strict dominance inequalities in linear units. The matching queries use
+closed inequalities, so both neighbors can match a point on their shared wall.
+
 A binding regime selects a dominant species contribution to each conserved
 total. A catalysis regime selects a dominant flux contribution separately for
 the birth and death terms of each dynamic total:
@@ -2294,6 +2326,11 @@ independent axes for new unspecified observable weights.
 Use `coordinates=:qK` or `coordinates=:wKk` to choose the parameter system.
 
 ### A reusable analysis object
+
+`analyze_regimes(model; coordinates=:wKk)` restricts the matched dynamic
+catalog and requires an explicit `qcat` chart. For a physical steady-state
+cell, use `get_polyhedron(cell; chart=:wKk)` or pass the cells to
+`calc_R(model; regimes=cells, constraints=constraints)`.
 
 ```julia
 analysis = analyze_regimes(model; constraints=constraints)

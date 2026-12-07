@@ -70,11 +70,11 @@ before, after = findall(==(1.0), step.t)
 @assert model.L * step.x[:, after] ≈ step.q[:, after]
 
 # The steady-state regimes choose dominant terms in w and in flux balances.
-regular = get_bnc_regimes(model; singular=false)
+regular = get_steady_state_regimes(model; singular=false)
 probe = [0.3, -0.7, -1.2, -0.8, 0.2, -0.1]
-regime_id = assign_bnc_regime_wKk(model, probe; max_nullity=0)
-@assert regime_id != 0
-regime = get_bnc_regime(model, regime_id)
+matches = matching_steady_state_regimes(model; logwKk=probe, max_nullity=0)
+regime = first(matches)
+regime_id = get_idx(regime)
 Ccondition, C0condition, nullity = get_C_C0_nullity_wKk(regime)
 @assert nullity == 0
 @assert condition_contains(Ccondition, C0condition, nullity, probe; tol=1e-8)

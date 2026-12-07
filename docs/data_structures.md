@@ -150,7 +150,7 @@ catalysis objects.
 
 ### Physical steady-state and dynamic matched cells
 
-`get_bnc_regimes(model)` returns `SteadyStateRegime` cells. Their `w_perm`,
+`get_steady_state_regimes(model)` returns `SteadyStateRegime` cells. Their `w_perm`,
 `flux_pos`, and `flux_neg` select contributions to conserved totals and flux
 balances. With an explicit reduced chart, `get_dynamic_regimes(model)` returns
 the matched `BncRegime` cells described below. A graph of matched regimes

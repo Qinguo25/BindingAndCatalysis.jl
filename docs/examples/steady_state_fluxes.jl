@@ -13,7 +13,7 @@ model = Bnc(
 )
 
 # C is fixed and A+B is conserved. Each regime chooses A or B to dominate A+B.
-regimes = get_bnc_regimes(model)
+regimes = get_steady_state_regimes(model)
 @assert length(regimes) == 2
 parameters = wKk_symbol(model)
 println("Conserved totals and parameter order: ", w_symbol(model), ", ", parameters)
@@ -21,11 +21,11 @@ for rate_ratio in (0.01, 100.0)
     # Set conserved totals and other rates to 1, so kAB/kBA = rate_ratio.
     z = zeros(length(parameters))
     z[findfirst(==(:kAB), parameters)] = log10(rate_ratio)
-    regime = only(r for r in regimes if condition_contains(get_C_C0_nullity_wKk(r)..., z))
+    regime = only(matching_steady_state_regimes(model; logwKk=z))
     H, h = get_affine_wKk2x(regime)
     A, B, C = exp10.(H * z + Float64.(h))
     @assert B/A ≈ rate_ratio && max(A, B) ≈ 1 && C ≈ 1
-    println("kAB/kBA = ", rate_ratio, ", dominant term in A+B = ", A > B ? :A : :B)
+    println("kAB/kBA = ", rate_ratio, ", dominant term in A+B = ", first(dominance_labels(regime).w).source)
 end
 
 # dx/dt = 1 + x^2 - k*x. Only the loss rate k is free.
@@ -34,9 +34,13 @@ fold_model = Bnc(
     Γ=[1 1 -1], Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1),
     k_sym=[:k],
 )
-cells = get_bnc_regimes(fold_model)
+# At k=1.5 both dominance approximations apply, although x^2-1.5*x+1 has no real root.
+cells = matching_steady_state_regimes(fold_model; logwKk=[log10(1.5)])
+@assert length(cells) == 2
+@assert sort([only(dominance_labels(r).f_plus).source_index for r in cells]) == [1, 2]
+show_condition_wKk(first(cells); log_space=false)
 report = steady_state_regime_graph(fold_model)
-@assert length(cells) == 2 && only(values(report.walls)).kind == :fold
+@assert only(values(report.walls)).kind == :fold
 i, j = only(keys(report.walls))
 wall_image = steady_state_wall_image(report, i, j)
 @assert [0.0] in wall_image && !([0.5] in wall_image)
@@ -53,7 +57,7 @@ inflow_outflow = Bnc(
     N=[1 1 -1], L=[1 0 1; 0 1 1], x_sym=[:X, :Y, :C], q_sym=[:qX, :qY],
     Γ=[1 -1 0 0; 0 0 1 -1], Π=[0 0 0; 1 0 0; 0 0 0; 0 1 0],
 )
-cell = only(get_bnc_regimes(inflow_outflow))
+cell = only(get_steady_state_regimes(inflow_outflow))
 @assert regime_stability(cell) == :stable
 
 # Closed two-species model with T=A+B. The four fluxes have rates

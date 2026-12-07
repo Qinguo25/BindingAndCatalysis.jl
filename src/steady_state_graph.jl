@@ -71,7 +71,7 @@ logarithms appearing in the source and target offsets.
 """
 function steady_state_regime_graph(model::Bnc)
     cn = _steady_catalysis(model)
-    regimes = get_bnc_regimes(model)
+    regimes = get_steady_state_regimes(model)
     graph = SimpleGraph(length(regimes))
     walls = Dict{Tuple{Int,Int},NamedTuple}()
     _, rate_pivots = rref_exact(Matrix{Rational{BigInt}}(cn.F))

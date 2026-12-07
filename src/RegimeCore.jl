@@ -45,7 +45,7 @@ get_binding_network(rgm::BncRegime, args...) = get_binding_network(rgm.bind_rgm)
 get_catalysis_network(model::Union{CatalysisData,SteadyStateCatalysis}) = model
 _dynamic_catalysis(cn::CatalysisData) = cn
 _dynamic_catalysis(::SteadyStateCatalysis) = throw(ArgumentError(
-    "This operation requires dynamic coordinates. Supply qcat when attaching catalysis, or use get_bnc_regimes for steady-state dominance.",
+    "This operation requires dynamic coordinates. Supply qcat when attaching catalysis, or use get_steady_state_regimes for steady-state dominance.",
 ))
 function get_catalysis_network(model::Bnc, args...)
     let
@@ -206,7 +206,7 @@ n_catalysis_regimes(rgms::Regimes) = n_regimes(rgms)
 function n_bnc_regimes(
     rgms::AbstractArray{<:BncRegime}; feasible::Union{Bool, Nothing}=true, kwargs...
 )
-    return count(rgm -> isnothing(feasible) || is_feasible(rgm) == feasible, vec(rgms))
+    return count(_get_filter(; feasible, kwargs...), rgms)
 end
 
 @inline _bind_regimes_perm_dict(args...; kwargs...) =
@@ -389,15 +389,13 @@ end
 get_dynamic_regime(model::Bnc, idx::Integer; kwargs...) = _dynamic_bnc_regimes_data(model)[idx]
 get_dynamic_regime(rgm::BncRegime; kwargs...) = rgm
 function get_dynamic_regime(model::Bnc, bind, cat; check::Bool=false)
-    regimes = _dynamic_bnc_regimes_data(model)
-    return regimes[get_bnc_idx(model, bind, cat; check)]
+    return get_dynamic_regime(model, get_dynamic_regime_index(model, bind, cat))
 end
-get_bnc_regime(model::Bnc, bind, cat; kwargs...) = get_dynamic_regime(model, bind, cat; kwargs...)
-
-function get_bnc_regime(model::Bnc, idx::Integer; kwargs...)
-    ensure_bnc_regimes!(model)
-    return model.BncRegimes[idx]
+function get_bnc_regime(model::Bnc, bind, cat; kwargs...)
+    Base.depwarn("Use get_dynamic_regime(model, bind, cat) for a binding/flux pair.", :get_bnc_regime)
+    return get_dynamic_regime(model, bind, cat; kwargs...)
 end
+get_bnc_regime(model::Bnc, idx::Integer; kwargs...) = get_steady_state_regime(model, idx)
 #========================================================================================#
 # Regime identity helpers: permutations and indices
 #========================================================================================#
@@ -486,10 +484,33 @@ function get_catalysis_idx(
 )
     return get_catalysis_perm_dict(model)[Tuple(get_perm(model, perm))]
 end
+"""
+    get_dynamic_regime_index(model, bind, cat)
+
+Return the ID of a binding/flux pair in the explicit `qcat` catalog. Each
+component can be its ID, permutation, or regime object from this model.
+Retrieve the pair with `get_dynamic_regime(model, id)`.
+"""
+function get_dynamic_regime_index(model::Bnc, bind, cat)
+    cn = _dynamic_catalysis(get_catalysis_network(model))
+    ensure_binding_regimes!(model)
+    ensure_catalysis_regimes!(cn)
+    bindings, fluxes = _bind_regimes_data(model), _catalysis_regimes_data(cn)
+    bind_idx = bind isa BindRegime ? bind.idx : get_binding_index(model, bind)
+    cat_idx = cat isa CatalysisRegime ? cat.idx : get_catalysis_idx(cn, cat)
+    # Index each component before flattening so an invalid binding ID cannot
+    # wrap into the next flux regime. Object identity also rejects stale inputs.
+    binding, flux = bindings[bind_idx], fluxes[cat_idx]
+    bind isa BindRegime && binding !== bind &&
+        throw(ArgumentError("The binding regime is outside this model's current catalog."))
+    cat isa CatalysisRegime && flux !== cat &&
+        throw(ArgumentError("The flux regime is outside this model's current catalog."))
+    return _bnc_linear_index(length(bindings), Int(bind_idx), Int(cat_idx))
+end
+
 function get_bnc_idx(model::Bnc, bind, cat; check::Bool=false)
-    cat_idx = get_catalysis_idx(model, cat; check=check)
-    bind_idx = get_binding_index(model, bind; check=check)
-    return _bnc_linear_index(n_bind_regimes(model), bind_idx, cat_idx)
+    Base.depwarn("Use get_dynamic_regime_index(model, bind, cat) for a binding/flux pair.", :get_bnc_idx)
+    return get_dynamic_regime_index(model, bind, cat)
 end
 function get_bnc_idx(rgm::BncRegime)
     return _bnc_linear_index(
@@ -656,7 +677,7 @@ function get_catalysis_regimes(rgms::AbstractVector{<:CatalysisRegime}; kwargs..
     return filter(filter_func, rgms)
 end
 
-function get_bnc_regimes(
+function get_dynamic_regimes(
     rgms::AbstractArray{<:BncRegime}; feasible::Union{Bool, Nothing}=true, kwargs...
 )
     return filter(_get_filter(; feasible=feasible, kwargs...), vec(rgms))
@@ -719,22 +740,16 @@ function get_catalysis_regimes(
     return get_catalysis_regimes(rgms; kwargs...)
 end
 
-function get_bnc_regimes(
-    model::AbstractBnc, rgms::Union{Nothing, AbstractArray}=nothing; kwargs...
-)
-    bn = get_binding_network(model)
-    ensure_bnc_regimes!(bn)
-    rgms = isnothing(rgms) ? _bnc_regimes_data(bn) : get_bnc_regime.(Ref(model), rgms)
-    return get_bnc_regimes(rgms; kwargs...)
-end
+get_bnc_regimes(model::AbstractBnc, ids=nothing; kwargs...) =
+    get_steady_state_regimes(get_binding_network(model), ids; kwargs...)
 
 """Matched regimes of the optional dynamic qcat chart, with Cartesian indices independent of the physical catalog."""
 function get_dynamic_regimes(model::AbstractBnc, ids::Union{Nothing,AbstractArray}=nothing; kwargs...)
     regimes = _dynamic_bnc_regimes_data(get_binding_network(model))
-    return get_bnc_regimes(isnothing(ids) ? regimes : regimes[ids]; kwargs...)
+    return get_dynamic_regimes(isnothing(ids) ? regimes : regimes[ids]; kwargs...)
 end
-get_dynamic_regimes(regimes::AbstractArray{<:BncRegime}; kwargs...) =
-    get_bnc_regimes(regimes; kwargs...)
+get_bnc_regimes(regimes::AbstractArray{<:BncRegime}; kwargs...) =
+    get_dynamic_regimes(regimes; kwargs...)
 
 function n_bnc_regimes(model::Bnc; feasible::Union{Bool, Nothing}=true, kwargs...)
     return length(get_bnc_regimes(model; feasible=feasible, kwargs...))

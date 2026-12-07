@@ -108,8 +108,8 @@ end
 _exp10_factor(b::ExactLogExpr) = _exact_exp10_factor(b)
 _exp10_factor(b::Integer) = _exact_integer_power(10, Int(b)//1)
 function _exp10_factor(b::Rational{<:Integer})
-    term = _exact_integer_power(10, Int(numerator(b))//Int(denominator(b)))
-    return isnothing(term) ? 10^Float64(b) : term
+    term = _exact_integer_power(10, b)
+    return isnothing(term) ? 10^float(b) : term
 end
 _exp10_factor(b::AbstractFloat) = 10^b
 _exp10_factor(b::Real) = 10^Float64(b)

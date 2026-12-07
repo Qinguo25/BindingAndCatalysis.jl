@@ -453,8 +453,10 @@ Its `maxevals` (default 10_000_000), `max_cells` (10_000), `abstol` (1e-4), and
 `reltol` (0.005) control integration work. Both methods accept `time_limit`
 (120 seconds, checked between batches/backend calls) and `rng_seed`.
 """
-function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, Function}=nothing, kwargs...)
+function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, Function}=nothing,
+                catalog=:auto, kwargs...)
     _check_analysis_current(analysis)
+    _r_check_catalog_selection(catalog, analysis.coordinate_system === :qK ? :binding : :dynamic, regimes)
     ids = _analysis_selected_ids(analysis, regimes; filter)
     constraints = getfield(analysis, :constraints)
     symbols = constraints.parameter_coordinates.reduced_symbols
@@ -476,17 +478,91 @@ function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, F
     return result
 end
 
-function calc_R(object::Union{Bnc, BindRegime, CatalysisRegime, BncRegime, CatalysisData};
-    constraints=nothing, coordinates=:auto, regimes=nothing, kwargs...)
-    if object isa Bnc && !isnothing(object.catalysis)
-        chart = coordinates isa ParameterCoordinates ? coordinates.coordinate_system : coordinates
-        chart === :auto && !isnothing(constraints) && (chart = constraints.coordinate_system)
-        physical_selection = regimes isa Union{SteadyStateRegime,AbstractVector{SteadyStateRegime}} ||
-            (regimes isa Union{AbstractVector,Tuple,AbstractSet} && any(r -> r isa SteadyStateRegime, regimes))
-        if physical_selection || (object.catalysis isa SteadyStateCatalysis && chart in (:auto, :wKk))
-            return calc_R(_steady_catalysis(object); constraints, coordinates, regimes, kwargs...)
-        end
+function _r_check_catalog(requested, actual)
+    requested === :auto || requested === actual || throw(ArgumentError(
+        "The selected object or coordinates use catalog=$actual, incompatible with catalog=$requested."))
+end
+
+function _r_regime_catalog(T, binding_components)
+    T === Union{} && return :auto
+    T <: SteadyStateRegime && return :steady_state
+    T <: BindRegime && return binding_components ? :dynamic : :binding
+    T <: Union{BncRegime,CatalysisRegime} && return :dynamic
+    return :auto
+end
+
+# A typed empty collection retains its catalog. A bare integer never identifies one.
+function _r_selection_catalog(regimes, binding_components)
+    items = regimes isa Union{AbstractVector,Tuple,AbstractSet} ? regimes : (regimes,)
+    kind = _r_regime_catalog(eltype(items), binding_components)
+    kind === :auto || return kind, false
+    eltype(items) <: Integer && return :auto, !isempty(items)
+    has_ids = false
+    for item in items
+        has_ids |= item isa Integer
+        next = _r_regime_catalog(typeof(item), binding_components)
+        next === :auto && continue
+        _r_check_catalog(kind, next)
+        kind = next
     end
+    return kind, has_ids
+end
+
+function _r_check_catalog_selection(requested, actual, regimes)
+    _r_check_catalog(requested, actual)
+    kind, _ = _r_selection_catalog(regimes, actual === :dynamic)
+    _r_check_catalog(kind, actual)
+end
+
+"""
+    calc_R(model::Bnc; catalog=:auto, coordinates=:auto, regimes=nothing, kwargs...)
+
+A catalytic model measures the physical steady-state catalog by default, including
+when it has a reduced `qcat` chart. With both catalytic catalogs available, select
+`catalog=:steady_state` or `:dynamic` for integer regime IDs. A binding model or
+`coordinates=:qK` selects binding coverage. Regime objects identify their own
+catalog. Use `catalog=:dynamic` to select matched pairs by a binding component.
+"""
+function calc_R(model::Bnc; constraints=nothing, coordinates=:auto, regimes=nothing,
+                catalog=:auto, kwargs...)
+    catalog isa Symbol && catalog in (:auto, :binding, :steady_state, :dynamic) ||
+        throw(ArgumentError("catalog must be :auto, :binding, :steady_state, or :dynamic."))
+    chart = coordinates isa ParameterCoordinates ? coordinates.coordinate_system : coordinates
+    if chart === :auto && !isnothing(constraints)
+        chart = constraints.coordinate_system
+    end
+    chart isa Symbol && chart in (:auto, :qK, :wKk) ||
+        throw(ArgumentError("Model coverage supports :qK and :wKk parameter coordinates."))
+    kind, has_ids = _r_selection_catalog(regimes, catalog === :dynamic)
+    if catalog === :auto && has_ids && model.catalysis isa CatalysisData && chart !== :qK
+        throw(ArgumentError("Integer IDs can name either catalytic catalog. Supply catalog=:steady_state or :dynamic, or pass regime objects."))
+    end
+    selected = if catalog !== :auto
+        catalog
+    elseif chart === :qK || isnothing(model.catalysis)
+        :binding
+    elseif kind !== :auto
+        kind
+    else
+        :steady_state
+    end
+    _r_check_catalog(kind, selected)
+    if selected === :binding
+        chart in (:auto, :qK) || throw(ArgumentError(
+            "Binding coverage uses :qK. Use catalog=:dynamic for matched pairs selected by binding components."))
+        axes = coordinates === :auto ? :qK : coordinates
+        analysis = analyze_regimes(model; constraints, coordinates=axes, regimes)
+        return calc_R(analysis; kwargs...)
+    end
+    chart === :qK && throw(ArgumentError("Catalytic coverage uses :wKk coordinates."))
+    isnothing(model.catalysis) && throw(ArgumentError("Catalog $selected requires a catalytic model."))
+    source = selected === :steady_state ? _steady_catalysis(model) : _dynamic_catalysis(model.catalysis)
+    return calc_R(source; constraints, coordinates, regimes, kwargs...)
+end
+
+function calc_R(object::Union{BindRegime,CatalysisRegime,BncRegime,CatalysisData};
+                constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
+    _r_check_catalog_selection(catalog, object isa BindRegime ? :binding : :dynamic, regimes)
     analysis = analyze_regimes(object; constraints, coordinates, regimes)
     return calc_R(analysis; kwargs...)
 end
@@ -501,11 +577,12 @@ Measure the union of the selected physical regimes' closed projections in
 log-coordinate `box` gives uniform log-volume, and the default without a box
 uses recession-cone angles. Overlapping projections count once in `result.R`.
 
-`calc_R(model)` uses this catalog for qcat-free catalysis. For a model with
-an explicit dynamic chart, pass physical regime objects to select this catalog.
+`calc_R(model)` uses the physical catalog of a catalytic model. When it also
+has an explicit dynamic chart, use `catalog=:steady_state` for physical IDs.
 """
 function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
-    coordinates=:auto, filter::Union{Nothing,Function}=nothing, kwargs...)
+    coordinates=:auto, filter::Union{Nothing,Function}=nothing, catalog=:auto, kwargs...)
+    _r_check_catalog_selection(catalog, :steady_state, regimes)
     _steady_catalysis(cn.owner) === cn || throw(ArgumentError("This physical catalysis definition is stale."))
     if coordinates isa ParameterCoordinates
         isnothing(constraints) || throw(ArgumentError("Pass either parameter coordinates or constraints."))
@@ -519,12 +596,12 @@ function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
         throw(ArgumentError("Constraints belong to a different model."))
     axes.coordinate_system === :wKk && axes.original_symbols == wKk_symbol(cn) ||
         throw(ArgumentError("Constraints must use the physical wKk parameter order."))
-    catalog = get_bnc_regimes(cn.owner)
+    cells = get_steady_state_regimes(cn.owner)
     selection = isnothing(regimes) ? :all : regimes isa SteadyStateRegime ? (regimes,) : regimes
-    ids = _analysis_selected_ids(catalog, selection)
-    isnothing(filter) || filter!(id -> filter(catalog[id]), ids)
+    ids = _analysis_selected_ids(cells, selection)
+    isnothing(filter) || filter!(id -> filter(cells[id]), ids)
     log_primes = Dict{Int,Rational{BigInt}}()
-    polys = [_steady_parameter_poly(catalog[id], log_primes) for id in ids]
+    polys = [_steady_parameter_poly(cells[id], log_primes) for id in ids]
     return _r_raw_regions(polys, ids; constraints, kwargs...)
 end
 
@@ -618,7 +695,7 @@ function calc_R(regimes::AbstractVector{<:AbstractRegime}; kwargs...)
     isempty(regimes) && throw(ArgumentError("Use calc_R(analysis; regimes=Int[]) for an empty selection."))
     model = get_binding_network(first(regimes))
     all(get_binding_network(r) === model for r in regimes) || throw(ArgumentError("Selected regimes must belong to the same model."))
-    return calc_R(first(regimes); regimes, kwargs...)
+    return calc_R(model; regimes, kwargs...)
 end
 calc_R(C::AbstractMatrix, C0::AbstractVector; nullity::Integer=0, kwargs...) =
     calc_R(_steady_rational_poly(C, _steady_offsets(C0, Dict{Int,Rational{BigInt}}()), nullity); kwargs...)

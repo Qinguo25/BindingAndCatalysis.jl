@@ -1,4 +1,4 @@
-export SteadyStateRegime
+export SteadyStateRegime, get_steady_state_regime, get_steady_state_regimes
 
 """A simultaneous dominance choice for the conserved totals and active flux balances."""
 struct SteadyStateRegime
@@ -214,7 +214,27 @@ function is_asymptotic(rgm::SteadyStateRegime)
                              length(rgm.flux_pos); asymptotic=true)
 end
 
-function get_bnc_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing,
+function _steady_regime_catalog(model::Bnc)
+    ensure_bnc_regimes!(model)
+    return model.BncRegimes::Vector{SteadyStateRegime}
+end
+
+"""Return the physical steady-state regime with this catalog ID, independently of `qcat`."""
+get_steady_state_regime(model::Bnc, id::Integer) = _steady_regime_catalog(model)[id]
+
+"""
+    get_steady_state_regimes(model[, ids]; stability=nothing, kwargs...)
+
+List the physical regimes of the conserved totals and selected flux balances.
+Supplying `qcat` leaves this catalog and its numbering unchanged. Pass
+`stability=:stable`, `:unstable`, or `:unknown` to filter by the regime certificate.
+"""
+function get_steady_state_regimes(model::Bnc, ids::Union{Nothing,AbstractVector{<:Integer}}=nothing; kwargs...)
+    catalog = _steady_regime_catalog(model)
+    return get_steady_state_regimes(isnothing(ids) ? catalog : catalog[ids]; kwargs...)
+end
+
+function get_steady_state_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing,
                          stability=nothing, max_vertices::Integer=_DEFAULT_STABILITY_MAX_VERTICES,
                          kwargs...)
     isnothing(stable) || throw(ArgumentError(
@@ -227,5 +247,7 @@ function get_bnc_regimes(rgms::AbstractVector{SteadyStateRegime}; stable=nothing
         (isnothing(stability) || regime_stability(r; max_vertices) === stability), rgms)
 end
 
+get_bnc_regimes(regimes::AbstractVector{SteadyStateRegime}; kwargs...) =
+    get_steady_state_regimes(regimes; kwargs...)
 n_bnc_regimes(regimes::AbstractVector{SteadyStateRegime}; kwargs...) =
-    length(get_bnc_regimes(regimes; kwargs...))
+    length(get_steady_state_regimes(regimes; kwargs...))

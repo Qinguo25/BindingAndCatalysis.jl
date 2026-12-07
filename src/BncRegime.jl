@@ -1,4 +1,4 @@
-export match_regimes!, get_bnc_regime, get_bnc_regimes, get_dynamic_regime, get_dynamic_regimes
+export match_regimes!, get_bnc_regime, get_bnc_regimes, get_dynamic_regime, get_dynamic_regimes, get_dynamic_regime_index
 export dynamic_regime_diagnostics
 export get_binding_regime, get_binding_perm, get_catalysis_perm, get_steady_state_perm
 export get_C_C0_xk, get_C0_xk, get_C_xk
@@ -105,7 +105,7 @@ function stability_code(rgm::BncRegime; recompute::Bool=false, kwargs...)
 end
 
 function stability_code(model::Bnc, bind, cat; kwargs...)
-    return stability_code(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return stability_code(get_dynamic_regime(model, bind, cat); kwargs...)
 end
 
 """
@@ -129,7 +129,7 @@ function is_dstable(rgm::BncRegime; recompute::Bool=false, kwargs...)
 end
 
 function is_dstable(model::Bnc, bind, cat; kwargs...)
-    return is_dstable(get_bnc_regime(model, bind, cat; check=true); kwargs...)
+    return is_dstable(get_dynamic_regime(model, bind, cat); kwargs...)
 end
 
 get_qcat_F_F0(rgm::BncRegime) = get_affine_wKk2qcat(rgm)
@@ -525,7 +525,7 @@ end
 
 summary(rgm::BncRegime) = summary_regime(rgm)
 function summary_regime(model::Bnc, bind, cat)
-    return summary_regime(get_bnc_regime(model, bind, cat; check=true))
+    return summary_regime(get_dynamic_regime(model, bind, cat))
 end
 summary(model::Bnc, bind, cat) = summary_regime(model, bind, cat)
 

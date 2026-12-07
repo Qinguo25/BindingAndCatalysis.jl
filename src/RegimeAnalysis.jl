@@ -219,6 +219,9 @@ function analyze_regimes(
         "Constraint parameter symbols do not match the model's current coordinate order.",
     ))
     sources = AbstractRegime[(resolved === :qK ? get_binding_regimes(model) : get_dynamic_regimes(model; feasible=nothing))...]
+    if object isa AbstractRegime && !isnothing(regimes)
+        _analysis_selected_ids(sources, object)  # The receiver must still belong to its catalog.
+    end
     selection = isnothing(regimes) ? (object isa AbstractRegime ? object : :all) : regimes
     ids = Set(_analysis_selected_ids(sources, selection))
     filter!(source -> get_idx(source) in ids, sources)

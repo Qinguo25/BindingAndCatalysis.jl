@@ -1,5 +1,11 @@
 # Changelog
 
+## 未发布
+
+- 物理稳态目录新增 `get_steady_state_regimes` 和 `get_steady_state_regime(model, id)`。原来用 `get_bnc_idx(model, bind, cat)` 的脚本可迁移到 `get_dynamic_regime_index(model, bind, cat)`，得到该配对在 `dynamic_regime_graph(model)` 中的编号。
+- `matching_steady_state_regimes(model; logwKk=z)` 和 `matching_dynamic_regimes(model; logwKk=z)` 返回覆盖该对数参数点的所有分区对象。物理分区支持 `dominance_labels` 和 `show_condition_wKk`。
+- 催化模型的 `calc_R(model)` 默认计算物理稳态分区的并集。模型含 `qcat` 时，传入整数编号需指定 `catalog=:steady_state` 或 `catalog=:dynamic`。直接传入分区对象会沿用其所属目录。
+
 ## 2026-03-26
 
 这次改动把 binding regime 的初始化逻辑改成了“先 graph 传播，再只对高 nullity 候选批量 `_calc_nullity`”。

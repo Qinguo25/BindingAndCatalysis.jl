@@ -245,7 +245,7 @@ $$
 
 ### Binding-Catalysis Fixed-Point Layer
 
-`get_bnc_regimes(model)` enumerates `SteadyStateRegime` objects for the
+`get_steady_state_regimes(model)` enumerates `SteadyStateRegime` objects for the
 active physical reactions. Each cell is labelled by a dominant species in
 each `w` row and the positive and negative winning flux in each active
 balance. Both the labels and the ordering of `(w,K,k)` are independent of
@@ -257,7 +257,7 @@ With explicit `qcat`, `get_dynamic_regimes(model)` returns the separate
 `BncRegime` catalog, pairing full binding charts with independent-row
 catalysis charts. Its `qcat` dominance boundaries can split a physical cell.
 Additional physical balance rows can also restrict a dynamic cell. Its IDs,
-including the result of `get_bnc_index(model, bind, cat)`, index the existing graph, stability, linear
+including the result of `get_dynamic_regime_index(model, bind, cat)`, index the dynamic graph, stability, linear
 control and restricted-region routines. Regular dynamic cells yield
 expressions for `x`, `qcat` and `v`.
 
@@ -586,8 +586,8 @@ family, eagerly computed `RestrictedRegime` snapshots, and a numerical cache.
 Original regime IDs survive restriction; `analysis[id]` selects by that source
 ID, rather than by position in a filtered vector. Supported high-level
 coordinate families are binding `:qK` and dynamic matched regimes in `:wKk`.
-To measure physical steady-state cells, pass their `get_polyhedron(r; chart=:wKk)`
-regions directly to `calc_R`. The lower-level
+For physical steady-state cells, `calc_R(model; regimes=cells)` measures
+their projected `:wKk` union and preserves their physical IDs. The lower-level
 restriction API also has `:qKk` support.
 
 `analyze_regimes` accepts a `Bnc`, binding/BNC/catalysis regime, or the
@@ -621,19 +621,18 @@ get_catalysis_regimes(model; asymptotic=nothing)
 get_catalysis_indices(model; asymptotic=nothing)
 get_catalysis_perms(model; asymptotic=nothing)
 
-get_bnc_regime(model, id)
-get_bnc_regimes(model; singular=nothing)
-get_bnc_indices(model; singular=nothing)
-get_bnc_perms(model; singular=nothing)
+get_steady_state_regime(model, id)
+get_steady_state_regimes(model; singular=nothing, stability=nothing)
 
 get_dynamic_regime(model, id)
 get_dynamic_regime(model, bind, cat)
+get_dynamic_regime_index(model, bind, cat)
 get_dynamic_regimes(model; feasible=true, stable=nothing)
 ```
 
-`get_regime(...)` is only a binding-regime convenience alias. It is not a
-generic dispatch point for catalysis or Bnc regimes. Use `get_catalysis_regime`
-and `get_bnc_regime` explicitly.
+`get_regime(model, ...)` is a binding-regime convenience alias.
+`get_bnc_regime(model, id)` and `get_bnc_regimes(model)` remain physical
+lookup and enumeration aliases. An integer ID belongs to its source catalog.
 
 ### Return Shape
 
@@ -832,7 +831,7 @@ same graph. Neither API has a `full` mode; supplying the retired keyword raises
 a migration error that tells the caller to remove it.
 
 `get_catalysis_regimes_graph!` caches the catalysis graph on `CatalysisData`.
-`get_bnc_regimes_graph!` builds the explicit chart's matched-regime graph
+`dynamic_regime_graph(model)` builds the explicit chart's matched-regime graph
 on each call. Node IDs are resolved by `get_dynamic_regime(model, id)`. With a nontrivial catalysis `F/F0` map, it builds feasible xk
 polyhedra and tests all candidate node pairs for codimension-one intersection,
 so that branch contains an explicit quadratic pair loop.
@@ -845,7 +844,7 @@ interfaces retain the numerical plane; discovery itself remains numerical.
 
 ### Physical steady-state adjacency
 
-`steady_state_regime_graph(model)` uses the IDs of `get_bnc_regimes(model)`.
+`steady_state_regime_graph(model)` uses the IDs of `get_steady_state_regimes(model)`.
 Each native cell is the closure of its physical dominance choices in
 realizable log species and flux coordinates. Computation in augmented
 `(log x, log k)` coordinates enforces the rate map
@@ -914,11 +913,18 @@ that regime.
 `assign_regime_x_index` uses x-space dominance logic. `assign_regime_qK_index`
 with `x=...` first maps through `x2qK`.
 
-`assign_bnc_regime_wKk` returns the ID of the first physical steady-state
-cell containing the parameter point, with `max_nullity` referring to the
-species solution. `assign_dynamic_regime_wKk` uses the explicit matched
-catalog and filters on parameter equalities. Both return zero when no cell
-matches.
+`matching_steady_state_regimes(model; logwKk=z)` returns every physical
+cell containing the parameter point in its closed image.
+`matching_dynamic_regimes(model; logwKk=z)` returns every feasible matched
+cell whose projected conditions accept the point. Both return regime objects
+in catalog order, including boundary and singular matches by default. The
+physical check uses rational geometry at zero tolerance. The dynamic check
+uses floating-point conditions with an absolute tolerance of `1e-8`.
+The optional `max_nullity` limits the nullity of the species equations for
+physical cells and the number of parameter equalities for dynamic cells.
+`assign_bnc_regime_wKk` and `assign_dynamic_regime_wKk` retain the
+first-match integer convention, including zero for no match, with
+`max_nullity=0` and `tol=1e-8` by default.
 
 ## qK <-> x Numerical Layer
 
@@ -1017,11 +1023,14 @@ recession-cone solid angle in independent logarithmic coordinates. With
 `asymptotic=true` with a box intersects the homogenized supports with that box.
 The denominator is the allowed external domain under the same convention.
 
-A model with physical catalysis and no `qcat` uses the physical catalog by
-default. On a model with a dynamic chart, passing physical regime objects
-to `calc_R` selects the same physical calculation. It measures the union
-of their `(log w, log K, log k)` projections directly and returns per-regime
-estimates keyed by physical catalog ID.
+`calc_R(model)` measures the physical catalog on every catalytic model,
+including one with a dynamic `qcat` chart. It integrates the union of the
+selected `(log w, log K, log k)` projections and returns estimates keyed by
+the physical IDs. When both catalytic catalogs exist, an integer selection
+requires `catalog=:steady_state` or `catalog=:dynamic`. Regime objects
+identify their catalog directly. Binding objects select binding coverage in
+`:qK`. Use `catalog=:dynamic` to select matched pairs by a binding
+component, or `coordinates=:qK` to use binding IDs on a catalytic model.
 
 `src/RegimeMonteCarlo.jl` implements the default `method=:monte_carlo`. It
 counts union membership directly using a shared deterministic sample stream,
@@ -1448,7 +1457,7 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 `old_api.jl` keeps older terminology and aliases:
 
 - vertex terminology -> regime terminology;
-- legacy `get_mixed_*` aliases -> `get_bnc_*` APIs;
+- legacy `get_mixed_regime` and `get_mixed_regimes` aliases -> explicit dynamic catalog;
 - SISO -> SIMO;
 - `ParameterChart` / `parameter_chart` -> `ParameterCoordinates` /
   `parameter_coordinates`;

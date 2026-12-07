@@ -159,7 +159,7 @@ equations stated above.
 The conserved substrate total is $qTS=qS+qP=S+P+C_1+C_2$.
 Here `w=[qTS,qE]` collects the conserved substrate and enzyme totals.
 At fixed $qTS$, $qS=qTS-qP$ and a finite binding state requires $0<qP<qTS$.
-`get_bnc_regimes(catalytic)` enumerates steady states by dominance in these
+`get_steady_state_regimes(catalytic)` enumerates dominance regimes for these
 conserved totals and the flux balances. The optional `qcat` keyword selects
 coordinates for reduced dynamics. With a reduced chart, use
 `q_symbol(physical_binding(catalytic))` for the original total order. This
@@ -187,7 +187,10 @@ time alone establishes only trajectory completion.
 
 The scalar bracket checks this particular root. To search for all isolated
 positive steady states at fixed parameters, use the solver below. BNC regime
-enumeration and `assign_bnc_regime_wKk` describe dominance-based stationary states. For one or two dynamic totals, the optional
+enumeration gives dominance approximations. Use
+`matching_steady_state_regimes(catalytic; logwKk=z)` to find every branch
+whose closed parameter domain contains `z`, in `wKk_symbol(catalytic)` order
+and base-10 logarithms. For one or two dynamic totals, the optional
 [`plot_qcat_slice_with_flux`](user_guide.md#finite-catalytic-roots-on-a-slice)
 also returns numerically found roots. Grid and seed searches can miss roots;
 always check the finite binding and physical catalytic residuals.
