@@ -366,8 +366,7 @@ with `x=...` first maps through `x2qK`.
 cell containing the parameter point in its closed image, including shared
 boundaries and singular cells. The zero-tolerance default uses the same
 rational geometry as the graph. `max_nullity` can restrict species nullity.
-A membership result describes a dominance branch. Finite positive roots
-are obtained from `finite_steady_states`.
+Use `finite_steady_states` to find the finite positive roots of the full equations.
 
 ## qK <-> x Numerical Layer
 
@@ -508,11 +507,12 @@ choice is controlled by `log_space`.
 `steady_state_simo` fixes all but one original log parameter and slices the
 physical catalog. Each regular segment carries affine maps for every species
 and active flux. Only a shared source facet on this slice can join endpoints.
-A branch follows the connected segments through regular folds; a monotone
-path stops at each fold. Unresolved contacts retain their own diagnostics.
-Querying a snapshot groups identical full states and preserves their regime
-and path memberships. The optional plot uses this same topology for every
-output. See the [public API index](docs/api_reference.md) for the example.
+A path follows uniquely connected segments through regular folds. Its
+`monotone_parts` split wherever the input reverses. Unresolved contacts
+retain their own diagnostics. Querying a snapshot groups identical full
+states and preserves their regime, path and monotone-part memberships.
+The optional plot uses one color per path across all outputs. See the
+[public API index](docs/api_reference.md) for the example.
 
 ## Fiber/Chamber and SIMO Workflow
 

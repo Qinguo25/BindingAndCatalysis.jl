@@ -87,8 +87,9 @@ See the [graph guide](docs/user_guide.md#8-regime-graphs-and-visualization)
 for partition plots, interface geometry, and asymptotic filtering.
 `SIMOPaths` and `SIMO_plot` operate on the binding `qK` layer. For a
 [catalytic input sweep](docs/user_guide.md#catalytic-steady-state-simo), use
-`steady_state_simo` to trace the resolved dominance branches on a fixed
-`wKk` slice, including branches that turn at a fold.
+`steady_state_simo` to trace continuous dominance paths on a fixed
+`wKk` slice. A path keeps its ID through a fold, where its next
+input-monotone part begins.
 
 ## Documentation
 

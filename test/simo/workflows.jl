@@ -61,7 +61,12 @@
             f, panels = plot_steady_state_simo(slice; outputs=[(:x,:X), (:v,:growth)],
                 exact_samples=[exact_log10(3) => exact], highlight_path=first(slice.paths).id)
             @test f isa CairoMakie.Figure && length(panels) == 2
-            @test all(ax -> length(ax.scene.plots) == 5, panels) # Two paths, one fold, two finite roots
+            @test all(ax -> length(ax.scene.plots) == 5, panels) # Two segments, one fold, two finite roots
+            for ax in panels
+                lines = filter(p -> p isa CairoMakie.Lines, ax.scene.plots)
+                @test length(lines) == 2 && lines[1].color[] == lines[2].color[]
+            end
+            @test_throws ArgumentError plot_steady_state_simo(slice; highlight_path=1, highlight_monotone_part=1)
             @test_throws ArgumentError plot_steady_state_simo(slice; outputs=[(:v,:X)])
             @test_throws "Ambiguous v output shared" plot_steady_state_simo(slice; outputs=(:v,:shared))
         end

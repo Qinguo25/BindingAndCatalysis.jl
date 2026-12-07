@@ -44,14 +44,17 @@ report = steady_state_regime_graph(fold_model)
 i, j = only(keys(report.walls))
 wall_image = steady_state_wall_image(report, i, j)
 @assert [0.0] in wall_image && !([0.5] in wall_image)
-# The two monotone paths meet at the dominance fold and both cover log10(k) >= 0.
+# One path turns at the dominance fold. Both monotone parts cover log10(k) >= 0.
 fold_slice = steady_state_simo(fold_model; input=:k, logwKk=[0.0])
-@assert length(fold_slice.branches) == 1 && length(fold_slice.paths) == 2
-@assert only(fold_slice.folds).input == 0
+path, fold = only(fold_slice.paths), only(fold_slice.folds)
+@assert length(fold_slice.monotone_parts) == 2 && fold.path_id == path.id
+@assert fold.input == 0
 at_three = steady_state_simo_responses(fold_slice, log10(3))
 @assert sort([exp10(Float64(only(r.logx))) for r in at_three.responses]) ≈ [1/3, 3]
+@assert all(r -> r.path_ids == [path.id], at_three.responses)
 at_fold = only(steady_state_simo_responses(fold_slice, 0).responses)
-@assert only(at_fold.logx) == 0 && length(at_fold.path_ids) == 2
+@assert only(at_fold.logx) == 0 && at_fold.path_ids == [path.id]
+@assert Set(at_fold.monotone_part_ids) == Set(fold.monotone_part_ids)
 
 # Their projected images overlap completely, so the allowed volume is counted once.
 box = ([-1.0], [1.0])

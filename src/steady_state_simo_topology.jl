@@ -76,20 +76,20 @@ function _steady_simo_topology(segments, meetings; blocked)
         end
     end
 
-    branches = _steady_simo_traces(ports, joins)
-    branch_of = Dict(id => branch.id for branch in branches for id in branch.regime_ids)
+    paths = _steady_simo_traces(ports, joins)
+    path_of = Dict(id => path.id for path in paths for id in path.regime_ids)
     through = filter(joins) do (port, neighbor)
         port[2] !== neighbor[2]
     end
-    paths = map(_steady_simo_traces(ports, through)) do trace
+    monotone_parts = map(_steady_simo_traces(ports, through)) do trace
         regimes = trace.regime_ids
         first(trace.directions) == -1 && reverse!(regimes)
-        return (; id=trace.id, branch_id=branch_of[first(regimes)], regime_ids=regimes)
+        return (; id=trace.id, path_id=path_of[first(regimes)], regime_ids=regimes)
     end
-    path_of = Dict(id => path.id for path in paths for id in path.regime_ids)
+    part_of = Dict(id => part.id for part in monotone_parts for id in part.regime_ids)
     folds = map(fold_contacts) do fold
-        return (; branch_id=branch_of[first(fold.regimes)], fold.regimes,
-                paths=map(id -> path_of[id], fold.regimes), fold.input)
+        return (; path_id=path_of[first(fold.regimes)],
+                monotone_part_ids=map(id -> part_of[id], fold.regimes), fold.regimes, fold.input)
     end
-    return (; branches, paths, folds, degeneracies)
+    return (; paths, monotone_parts, folds, degeneracies)
 end

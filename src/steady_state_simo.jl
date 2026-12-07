@@ -14,7 +14,7 @@ struct _SteadySIMOSegment
 end
 
 """A snapshot of a physical steady-state dominance slice; all coordinates are base-ten logs."""
-struct SteadyStateSIMO{B,P,F}
+struct SteadyStateSIMO{P,M,F}
     input_index::Int
     input_symbol::Symbol
     logwKk::Vector{_SIMOLog}
@@ -23,8 +23,8 @@ struct SteadyStateSIMO{B,P,F}
     active_fluxes::Vector{Int}
     segments::Vector{_SteadySIMOSegment}
     points::Vector{_SteadySIMOSegment}
-    branches::B
     paths::P
+    monotone_parts::M
     folds::F
     degeneracies::Vector{NamedTuple}
     log_primes::Dict{Int,_SIMOLog}
@@ -154,10 +154,14 @@ ranges over the whole real line.
 Each regular `segment` has a closed `interval`, a physical `regime_id`, and
 species and active-flux log responses `x_slope*t + x_offset` and
 `v_slope*t + v_offset`. Regular singleton intersections appear in `points`.
-`branches` follow certified source-facet contacts; `paths` run in increasing
-input, stopping at folds. `degeneracies` records singular fibers, wall
-overlaps and unresolved contacts. These are dominance approximations; an
-exact steady-state bifurcation can occur at a different input.
+`paths` follow certified source-facet contacts through folds. Each path
+lists its regimes in traversal order and the input direction along each one
+(+1 for increasing, −1 for decreasing). Each entry in `monotone_parts`
+lists its parent `path_id` and its regimes in increasing input order. Each
+fold names its `path_id` and the two incident `monotone_part_ids`.
+`degeneracies` records singular fibers, wall overlaps and unresolved contacts.
+An exact steady-state bifurcation can occur at a different input from the
+dominance approximation.
 """
 function steady_state_simo(model::Bnc; input, logwKk)
     revision = model._definition_revision
@@ -201,7 +205,7 @@ function steady_state_simo(model::Bnc; input, logwKk)
     xs, vs = x_symbol(cn), v_symbol(cn)
     revision == model._definition_revision || throw(ArgumentError("Model changed while constructing the steady-state slice."))
     return SteadyStateSIMO(idx, symbols[idx], reference, xs, vs, copy(cn.active_fluxes),
-        segments, points, graph.branches, graph.paths, graph.folds, degeneracies, log_primes)
+        segments, points, graph.paths, graph.monotone_parts, graph.folds, degeneracies, log_primes)
 end
 
 """
@@ -210,8 +214,9 @@ end
 Evaluate all available dominance approximations at a single log10 input on a
 catalytic SIMO slice. Each response contains the full `logx` and `logv` vectors
 (in `slice.x_symbols` and `slice.v_symbols` order) and its `regime_ids`,
-`branch_ids`, and `path_ids`. Incident segments returning the same state give
-one response with all their memberships. A singleton contact can have no path.
+`path_ids`, and `monotone_part_ids`. A folded path can give several distinct
+responses at the same input. At an ordinary fold the meeting parts give one
+response carrying both part IDs. A singleton contact can have no path.
 
 `degeneracies` reports unresolved geometry at this input, including singular
 fibers that may contain additional states. For finite equilibria of the
@@ -230,8 +235,8 @@ function steady_state_simo_responses(slice::SteadyStateSIMO, loginput::Real)
     end
     responses = [
         (; logx, logv, regime_ids=sort!(ids),
-           branch_ids=[b.id for b in slice.branches if !isdisjoint(b.regime_ids, ids)],
-           path_ids=[p.id for p in slice.paths if !isdisjoint(p.regime_ids, ids)])
+           path_ids=[path.id for path in slice.paths if !isdisjoint(path.regime_ids, ids)],
+           monotone_part_ids=[part.id for part in slice.monotone_parts if !isdisjoint(part.regime_ids, ids)])
         for ((logx, logv), ids) in ids_by_state
     ]
     sort!(responses; by=r -> first(r.regime_ids))

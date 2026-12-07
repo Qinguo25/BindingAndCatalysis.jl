@@ -285,13 +285,14 @@ end
 
 """
     plot_steady_state_simo(slice; outputs=nothing, loginput_range=nothing,
-        highlight_path=nothing, highlight_branch=nothing, exact_samples=(), size=...)
+        highlight_path=nothing, highlight_monotone_part=nothing, exact_samples=(), size=...)
 
 Draw all regular dominance segments and fold points of a catalytic SIMO slice.
 Select named outputs with `[(:x, :A), (:v, :AB)]`; the default is all species.
 Both axes use base-10 logarithms. `loginput_range=(lo, hi)` controls the visible
-input window, including for unbounded paths. Highlight a branch or a monotone
-path by its integer ID across all panels. Shaded inputs or vertical marks
+input window, including for unbounded paths. Each connected path keeps its
+color across folds and outputs. Highlight a whole path or one of its monotone
+parts by its integer ID across all panels. Shaded inputs or vertical marks
 locate unresolved geometry; isolated regular contacts have their own marker.
 
 Pass `exact_samples=[loginput => finite_steady_states(...), ...]` to overlay
@@ -301,22 +302,22 @@ slice. Inconclusive samples mark their input even if no roots were found.
 Returns `(figure, axes)` with one axis per requested output.
 """
 function plot_steady_state_simo(slice::SteadyStateSIMO; outputs=nothing, loginput_range=nothing,
-    highlight_path=nothing, highlight_branch=nothing, exact_samples=(), size=nothing)
-    isnothing(highlight_path) || isnothing(highlight_branch) ||
-        throw(ArgumentError("Choose a path or a branch to highlight."))
+    highlight_path=nothing, highlight_monotone_part=nothing, exact_samples=(), size=nothing)
+    isnothing(highlight_path) || isnothing(highlight_monotone_part) ||
+        throw(ArgumentError("Choose a path or a monotone part to highlight."))
     isnothing(highlight_path) || any(p -> p.id == highlight_path, slice.paths) ||
         throw(ArgumentError("Unknown path ID $highlight_path."))
-    isnothing(highlight_branch) || any(b -> b.id == highlight_branch, slice.branches) ||
-        throw(ArgumentError("Unknown branch ID $highlight_branch."))
+    isnothing(highlight_monotone_part) || any(p -> p.id == highlight_monotone_part, slice.monotone_parts) ||
+        throw(ArgumentError("Unknown monotone part ID $highlight_monotone_part."))
     panels = _steady_simo_plot_outputs(slice, outputs)
     samples = _steady_simo_plot_samples(exact_samples, slice)
     lo, hi = _steady_simo_plot_range(slice, loginput_range, samples)
 
-    selected(p) = (isnothing(highlight_path) || p.id == highlight_path) &&
-                  (isnothing(highlight_branch) || p.branch_id == highlight_branch)
-    paths = sort(slice.paths; by=selected)
+    selected(part) = (isnothing(highlight_path) || part.path_id == highlight_path) &&
+                     (isnothing(highlight_monotone_part) || part.id == highlight_monotone_part)
+    parts = sort(slice.monotone_parts; by=selected)
     segments = Dict(s.regime_id => s for s in slice.segments)
-    palette = Makie.wong_colors()
+    palette = Makie.distinguishable_colors(length(slice.paths), Makie.RGB.(Makie.wong_colors()); lchoices=30:10:70)
     fig = Figure(; size=isnothing(size) ? (810, 90 + 225 * length(panels)) : size)
     Label(fig[0, 1], "Steady-state dominance approximation"; tellwidth=false)
     axes_out = Axis[]
@@ -333,17 +334,18 @@ function plot_steady_state_simo(slice::SteadyStateSIMO; outputs=nothing, loginpu
                 vspan!(ax, l, h; color=(:gray55, 0.17), label="Unresolved slice")
             end
         end
-        for p in paths, id in p.regime_ids
+        for part in parts, id in part.regime_ids
             seg = segments[id]
             a, b = max(lo, Float64(first(seg.interval))), min(hi, Float64(last(seg.interval)))
             a > b && continue
-            color = (palette[mod1(p.id, length(palette))], selected(p) ? 1.0 : 0.25)
-            label = "Branch $(p.branch_id) · path $(p.id)"
+            color = (palette[part.path_id], selected(part) ? 1.0 : 0.25)
+            label = "Path $(part.path_id)"
+            part.id == highlight_monotone_part && (label *= " · monotone part $(part.id)")
             if a == b
                 scatter!(ax, [a], [_steady_simo_plot_value(seg, out, a)]; color, markersize=5, label)
             else
                 lines!(ax, [a, b], [_steady_simo_plot_value(seg, out, t) for t in (a, b)];
-                       color, linewidth=selected(p) ? 2.8 : 1.5, label)
+                       color, linewidth=selected(part) ? 2.8 : 1.5, label)
             end
         end
         for point in slice.points
@@ -376,6 +378,6 @@ function plot_steady_state_simo(slice::SteadyStateSIMO; outputs=nothing, loginpu
         xlims!(ax, lo, hi)
     end
     length(axes_out) > 1 && linkxaxes!(axes_out...)
-    isempty(first(axes_out).scene.plots) || Legend(fig[1:length(panels), 2], first(axes_out); unique=true)
+    isempty(first(axes_out).scene.plots) || Legend(fig[1:length(panels), 2], first(axes_out); unique=true, merge=true)
     return fig, axes_out
 end

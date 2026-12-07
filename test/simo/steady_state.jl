@@ -1,4 +1,4 @@
-@testset "Catalytic SIMO joins source facets and splits monotone paths at a fold" begin
+@testset "A SIMO path stays connected across a fold" begin
     # max(1,x²)=kx has two regular rays for k >= 1, meeting at x=k=1.
     inputs = [3]
     model = _scalar_flux_balance([1,1,-1], [0,2,1], reshape([0,0,1], :, 1);
@@ -7,14 +7,14 @@
     @test slice.input_symbol == :k && slice.input_index == 1
     @test slice.x_symbols == [:X] && slice.v_symbols == [:supply,:growth,:loss]
     @test slice.active_fluxes == [1,2,3]
-    @test length(slice.segments) == length(slice.paths) == 2
+    @test length(slice.segments) == length(slice.monotone_parts) == 2
     @test all(s -> s.interval == (0,Inf), slice.segments)
     @test isempty(slice.degeneracies)
-    branch, fold = only(slice.branches), only(slice.folds)
-    @test Set(branch.directions) == Set([-1,1])
-    @test !branch.closed && fold.input == 0 && fold.branch_id == branch.id
-    @test Set(fold.regimes) == Set(branch.regime_ids) == Set(s.regime_id for s in slice.segments)
-    @test Set(fold.paths) == Set(p.id for p in slice.paths)
+    path, fold = only(slice.paths), only(slice.folds)
+    @test Set(path.directions) == Set([-1,1])
+    @test !path.closed && fold.input == 0 && fold.path_id == path.id
+    @test Set(fold.regimes) == Set(path.regime_ids) == Set(s.regime_id for s in slice.segments)
+    @test Set(fold.monotone_part_ids) == Set(p.id for p in slice.monotone_parts)
 
     z = log10(3)
     result = steady_state_simo_responses(slice, z)
@@ -22,11 +22,11 @@
     low, high = sort(result.responses; by=r -> only(r.logx))
     @test 10.0^only(low.logx) ≈ 1/3 && 10.0^only(high.logx) ≈ 3
     @test Float64.(low.logv) ≈ [0,-2z,0] && Float64.(high.logv) ≈ [0,2z,2z]
-    @test low.branch_ids == high.branch_ids == [branch.id]
-    @test only(low.path_ids) != only(high.path_ids)
+    @test low.path_ids == high.path_ids == [path.id]
+    @test only(low.monotone_part_ids) != only(high.monotone_part_ids)
     joint = only(steady_state_simo_responses(slice, 0).responses)
     @test all(iszero, joint.logx) && all(iszero, joint.logv)
-    @test Set(joint.path_ids) == Set(fold.paths)
+    @test joint.path_ids == [path.id] && Set(joint.monotone_part_ids) == Set(fold.monotone_part_ids)
     @test Set(joint.regime_ids) == Set(fold.regimes)
     @test isempty(steady_state_simo_responses(slice, -1).responses)
 
@@ -37,19 +37,37 @@
     @test length(steady_state_simo_responses(slice,z).responses) == 2
 end
 
+@testset "Three distinct responses share a twice-folded path" begin
+    # k = max(x,x³/100) / max(1,x²) changes direction at x=1 and x=10.
+    model = _scalar_flux_balance([1,1,-1,-1], [1,3,0,2], reshape([0,0,1,1], :, 1);
+        F0=[0,-2,0,0])
+    slice = steady_state_simo(model; input=1, logwKk=[0])
+    path = only(slice.paths)
+    @test length(slice.monotone_parts) == 3
+    @test all(part -> part.path_id == path.id, slice.monotone_parts)
+    @test sort([f.input for f in slice.folds]) == [-1,0]
+    @test all(f -> f.path_id == path.id, slice.folds)
+
+    result = steady_state_simo_responses(slice, -1//2)
+    @test isempty(result.degeneracies)
+    @test sort([only(r.logx) for r in result.responses]) == [-1//2,1//2,3//2]
+    @test all(r -> r.path_ids == [path.id], result.responses)
+    @test Set(only(r.monotone_part_ids) for r in result.responses) ==
+        Set(p.id for p in slice.monotone_parts)
+end
+
 @testset "Crossings and distinct projected endpoints in catalytic SIMO" begin
     # max(1,x²)=kx³ is a single monotone path switching winners at k=1.
     through = _scalar_flux_balance([1,1,-1], [0,2,3], reshape([0,0,1], :, 1))
     slice = steady_state_simo(through; input=1, logwKk=[0])
-    path = only(slice.paths)
-    left, right = path.regime_ids
+    path, part = only(slice.paths), only(slice.monotone_parts)
+    left, right = part.regime_ids
     by_id = Dict(s.regime_id => s for s in slice.segments)
-    @test only(slice.branches).regime_ids == path.regime_ids ||
-        reverse(only(slice.branches).regime_ids) == path.regime_ids
+    @test path.regime_ids == part.regime_ids || reverse(path.regime_ids) == part.regime_ids
     @test by_id[left].interval == (-Inf,0) && by_id[right].interval == (0,Inf)
     @test isempty(slice.folds) && isempty(slice.degeneracies)
     wall = only(steady_state_simo_responses(slice,0).responses)
-    @test wall.path_ids == [path.id]
+    @test wall.path_ids == [part.path_id] == [path.id] && wall.monotone_part_ids == [part.id]
     @test Set(wall.regime_ids) == Set(path.regime_ids)
     @test only(only(steady_state_simo_responses(slice,3).responses).logx) == -1
 
@@ -70,7 +88,7 @@ end
     logtwo = exact_log10(2)
     weighted_slice = steady_state_simo(weighted; input=1, logwKk=[logtwo])
     same = only(steady_state_simo_responses(weighted_slice,logtwo).responses)
-    @test length(same.path_ids) == 2
+    @test length(same.monotone_part_ids) == 2
     @test exp10(Float64(only(same.logx))) ≈ 0.5
 end
 
@@ -79,12 +97,12 @@ end
     # two disjoint lines. The native cells do have a wall, at a=1.
     model = _scalar_flux_balance([1,1,-1], [0,2,1], [0 1;0 1;1 1]; k_sym=[:a,:b])
     disjoint = steady_state_simo(model; input=:b, logwKk=[1,0])
-    @test length(disjoint.paths) == length(disjoint.branches) == 2
+    @test length(disjoint.monotone_parts) == length(disjoint.paths) == 2
     @test isempty(disjoint.folds) && isempty(disjoint.degeneracies)
     @test all(s -> s.interval == (-Inf,Inf), disjoint.segments)
     lo, hi = sort(steady_state_simo_responses(disjoint,2).responses; by=r -> only(r.logx))
     @test only(lo.logx) == -1 && only(hi.logx) == 1
-    @test only(lo.branch_ids) != only(hi.branch_ids)
+    @test only(lo.path_ids) != only(hi.path_ids)
     @test lo.logv == [2,0,2] && hi.logv == [2,4,4]
 
     along_wall = steady_state_simo(model; input=:b, logwKk=[0,0])
@@ -97,7 +115,7 @@ end
     plateau = _scalar_flux_balance([1,1,1,-1], [0,1,2,1], reshape([0,0,0,1], :, 1);
         F0=[0,1,0,0])
     sliced = steady_state_simo(plateau; input=1, logwKk=[0])
-    @test length(sliced.paths) == 2 && isempty(sliced.folds)
+    @test length(sliced.monotone_parts) == length(sliced.paths) == 2 && isempty(sliced.folds)
     @test any(d -> d.kind === :singular_regime && d.interval == (1,1), sliced.degeneracies)
     at_plateau = steady_state_simo_responses(sliced,1)
     @test !isempty(at_plateau.degeneracies)
@@ -135,23 +153,23 @@ end
         F, k_sym=[:a,:b])
     model = paired_model([0 0;0 0;1 0;0 0;0 0;0 1])
     slice = steady_state_simo(model; input=:a, logwKk=[0,1])
-    @test length(slice.segments) == length(slice.paths) == 4
-    @test length(slice.branches) == length(slice.folds) == 2
+    @test length(slice.segments) == length(slice.monotone_parts) == 4
+    @test length(slice.paths) == length(slice.folds) == 2
     @test all(f -> f.input == 0, slice.folds)
-    @test length(unique(f.branch_id for f in slice.folds)) == 2
+    @test length(unique(f.path_id for f in slice.folds)) == 2
     hits = steady_state_simo_responses(slice,0)
     @test isempty(hits.degeneracies)
     @test sort([r.logx[2] for r in hits.responses]) == [-1,1]
-    @test all(r -> iszero(r.logx[1]) && length(r.path_ids) == 2, hits.responses)
+    @test all(r -> iszero(r.logx[1]) && length(r.monotone_part_ids) == 2, hits.responses)
 
     # A second loss b/a makes the common domain 0 <= log(a) <= log(b).
     # At log(b)=0 the entire intersection with the sweep consists of a point.
     corner = paired_model([0 0;0 0;1 0;0 0;0 0;-1 1])
     touch = steady_state_simo(corner; input=:a, logwKk=[0,0])
-    @test isempty(touch.segments) && isempty(touch.paths)
+    @test isempty(touch.segments) && isempty(touch.paths) && isempty(touch.monotone_parts)
     @test !isempty(touch.points) && all(s -> s.interval == (0,0), touch.points)
     @test any(d -> d.kind === :point_contact, touch.degeneracies)
     center = only(steady_state_simo_responses(touch,0).responses)
-    @test center.logx == [0,0] && isempty(center.path_ids)
+    @test center.logx == [0,0] && isempty(center.path_ids) && isempty(center.monotone_part_ids)
     @test isempty(steady_state_simo_responses(touch,-1).responses)
 end

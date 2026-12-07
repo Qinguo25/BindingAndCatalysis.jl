@@ -606,10 +606,10 @@ cells of maximal source dimension. Each vertex uses its physical catalog ID.
 Inspect `report.graph` for adjacency and `report.walls[(i,j)]` for the
 classification of the shared facet, with `i<j`.
 `steady_state_wall_image(report, i, j)` returns its image in $\log(w,K,k)$.
-Parameter images can overlap for branches that share no source facet.
+Parameter images can overlap for regimes that share no source facet.
 
 For $\dot x=1+x^2-kx$, the two dominant balances give $x=1/k$ and $x=k$.
-Their source branches meet at $x=k=1$. The wall projects to $\log_{10}k=0$,
+Their source cells meet at $x=k=1$. The wall projects to $\log_{10}k=0$,
 and both cells project to the same half-line $\log_{10}k\geq0$, giving
 `wall.kind == :fold`. At $k=1.5$ both closures contain the point, but
 $x^2-1.5x+1=0$ has no real root. The double root first appears at $k=2$.
@@ -619,10 +619,10 @@ Opposite sides in a common projected affine hull give `:through`.
 `:distinct_hulls` indicates different projected affine hulls. With `:collapse`,
 at least one cell has the same projected dimension as its wall.
 
-Over a uniform log box $-1\leq\log_{10}k\leq1$, either branch covers half
+Over a uniform log box $-1\leq\log_{10}k\leq1$, either regime covers half
 the interval, and selecting both still gives $R_{\rm idx}=1/2$.
 `calc_R` measures the union of the selected parameter images, counting
-overlap once. Pass the matching objects directly to select both branches.
+overlap once. Pass the matching objects directly to select both regimes.
 
 ```julia
 fold_model = Bnc(N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 -1],
@@ -719,7 +719,7 @@ model concurrently with enumeration or reads.
 
 `get_steady_state_regimes(model)` enumerates the catalog and
 `get_steady_state_regime(model, id)` fetches an entry by its physical ID.
-To find every branch covering a point, pass base-10 logarithms in
+To find every regime covering a point, pass base-10 logarithms in
 `wKk_symbol(model)` order.
 
 ```julia
@@ -732,9 +732,9 @@ Matching includes boundary ties and lower-dimensional supports, in catalog
 order. For a rounded floating-point query near a boundary, pass an explicit
 `tol`. Inspect `get_polyhedron(cell; chart=:wKk)` or `show_condition_wKk(cell)`.
 For a regular cell, `H, h = get_affine_wKk2x(cell)` gives the species
-approximation `logx = H*z + h`. Singular branches can be inspected through
+approximation `logx = H*z + h`. Singular regimes can be inspected through
 their conditions. The [fold example](#shared-facets-and-parameter-coverage)
-compares branch membership with actual finite roots.
+compares regime membership with actual finite roots.
 
 ## 11. Migrating catalytic models
 
@@ -971,17 +971,21 @@ all other coordinates stay at their supplied values. For the
 
 ```julia
 s = steady_state_simo(fold_model; input=:k, logwKk=[0.0])
-length(s.branches), length(s.paths), only(s.folds).input  # 1 branch, 2 paths, log10(k) = 0
+length(s.paths), length(s.monotone_parts), only(s.folds).input  # 1 path, 2 parts, log10(k) = 0
 at_three = steady_state_simo_responses(s, log10(3))
 sort([exp10(Float64(only(r.logx))) for r in at_three.responses])  # [1/3, 3] approximately
 ```
 
-A **branch** follows connected segments of the dominance approximation in
-the full species and flux state. At a shared source facet where the input
-keeps moving in the same direction, the segments belong to one **path**.
-At a fold the input reverses and two monotone paths share an endpoint.
-Here their approximations, $x=1/k$ and $x=k$, meet at $k=1$. Querying
-`steady_state_simo_responses(s, 0)` gives one response with both path IDs.
+A **path** follows the dominance curve through every uniquely determined
+continuation in the full species and flux state. Each **segment** is the
+affine response inside one regime. Consecutive segments where the input
+moves in one direction form a **monotone part**. At a regular fold the
+input reverses and the next part begins on the same path.
+
+In this example, the $x=1/k$ and $x=k$ parts meet at $k=1$. The two
+responses at $k=3$ share one path ID and have different monotone-part IDs.
+At $k=1$, `steady_state_simo_responses(s, 0)` returns one response with
+that path ID and both `monotone_part_ids`.
 Each response carries its full `logx` and `logv` vectors, so outputs drawn
 from the same response refer to the same state.
 To query a fold exactly, pass its stored `input` to `steady_state_simo_responses`.
@@ -998,8 +1002,9 @@ fig, axes = plot_steady_state_simo(s; outputs=[(:x, :x), (:v, :gain)],
     loginput_range=(-0.25, 1.0), exact_samples=[log10(3) => roots_at_three])
 ```
 
-The panels share path identities. Set `highlight_path` or `highlight_branch`
-to follow a particular path or branch across outputs. Exact samples appear
+Each path has one color across its folds and across all panels.
+Set `highlight_path` to follow a whole path or `highlight_monotone_part`
+to follow one input-monotone part across outputs. Exact samples appear
 as individual root markers with stability information. Supply each root
 report for the same model and fixed parameters as the slice. Coincident parameter
 intervals or crossings in one output panel alone give no source connection.
