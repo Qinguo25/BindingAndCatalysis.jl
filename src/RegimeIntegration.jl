@@ -43,10 +43,10 @@ function _r_config(d; box=nothing, asymptotic=:auto, method::Symbol=:monte_carlo
         nothing
     else
         box isa Tuple && length(box) == 2 || throw(ArgumentError("box must be (lower, upper) in reduced log coordinates."))
-        expand(x) = x isa Real ? ntuple(_ -> Float64(x), d) : Tuple(Float64.(x))
+        expand(x) = x isa Real ? ntuple(_ -> x, d) : Tuple(x)
         lower, upper = expand(box[1]), expand(box[2])
         length(lower) == d && length(upper) == d || throw(DimensionMismatch("Box bounds must match the independent parameter dimension."))
-        all(isfinite, lower) && all(isfinite, upper) && all(lower .< upper) ||
+        all(x -> x isa Real && isfinite(x), lower) && all(x -> x isa Real && isfinite(x), upper) && all(lower .< upper) ||
             throw(ArgumentError("Box bounds must be finite, with lower < upper."))
         (lower, upper)
     end
@@ -77,8 +77,8 @@ _r_full(poly) = !isempty(poly) && dim(poly) == fulldim(poly)
 function _r_key(poly)
     C, C0, nullity = get_C_C0_nullity(poly)
     rows = map(axes(C, 1)) do i
-        scale = maximum(abs, C[i, :]; init=0.0)
-        scale = iszero(scale) ? 1.0 : scale
+        scale = maximum(abs, C[i, :]; init=zero(eltype(C)))
+        scale = iszero(scale) ? one(scale) : scale
         Tuple(vcat(Vector(C[i, :]) ./ scale, C0[i] / scale))
     end
     # Equality and inequality rows have different meanings. Sorting them as
@@ -87,24 +87,25 @@ function _r_key(poly)
         Tuple(sort!(rows[1:nullity])), Tuple(sort!(rows[nullity+1:end])))
 end
 
-function _r_box_poly(box)
-    lower, upper = box
-    d = length(lower)
-    eye = Matrix{Float64}(I, d, d)
-    return get_polyhedron(vcat(eye, -eye), vcat(-collect(lower), collect(upper)))
-end
-
 function _r_target(poly, config)
+    # Use unit-box coordinates for both volume and sampling. Translating a
+    # floating-point sample into a narrow box can round it onto a boundary.
+    if !isnothing(config.box)
+        T = Rational{BigInt}
+        exact = polyhedron(hrep(poly), CDDLib.Library(:exact))
+        isempty(exact) && return exact
+        C, C0, n_eq = get_C_C0_nullity(exact)
+        lower, upper = (T.(collect(bounds)) for bounds in config.box)
+        eye = Matrix{T}(I, length(lower), length(lower))
+        bias = (config.asymptotic ? zero(C0) : C0) + C * lower
+        transformed = vcat(C * Diagonal(upper - lower), eye, -eye)
+        offsets = vcat(bias, zeros(T, length(lower)), ones(T, length(lower)))
+        return _poly_normalize!(_steady_rational_poly(transformed, offsets, n_eq))
+    end
     out = _poly_normalized_copy(poly)
     isempty(out) && return out
-    if config.asymptotic
-        C, C0, nullity = get_C_C0_nullity(out)
-        out = get_polyhedron(C, zeros(length(C0)), nullity)
-    end
-    if !isnothing(config.box)
-        out = _poly_normalized_copy(intersect(out, _r_box_poly(config.box)))
-    end
-    return out
+    C, C0, n_eq = get_C_C0_nullity(out)
+    return _poly_normalize!(polyhedron(hrep(-Matrix(C), zero(C0), BitSet(1:n_eq)), Polyhedra.library(out)))
 end
 
 function _analysis_domain_geometry(constraints::ParameterConstraints)
@@ -186,14 +187,25 @@ function _r_union_cells(polys, budget)
     return cells
 end
 
+# CDD can scale an exact facet by a large integer. Normalize before converting
+# directions or evaluating membership in floating point.
+function _r_numeric_normals(C, C0=nothing)
+    rows = isnothing(C0) ? Matrix(C) : hcat(Matrix(C), C0)
+    for row in eachrow(rows)
+        scale = maximum(abs, row; init=zero(eltype(rows)))
+        iszero(scale) || (row ./= scale)
+    end
+    return Matrix{Float64}(rows)
+end
+
 # Gaussian lineality directions integrate to one; an orthogonal row-space
 # reduction preserves the metric of the user's independent coordinates.
 function _r_low_dimensional_angle(C)
-    decomp = svd(Matrix(C))
-    r = rank(Matrix(C))
+    decomp = svd(C)
+    r = rank(C)
     r == 0 && return 1.0
     r > 3 && return nothing
-    A = Matrix(C) * decomp.V[:, 1:r]
+    A = C * decomp.V[:, 1:r]
     r == 1 && return 0.5
     if r == 2
         angles = Float64[0.0, 2π]
@@ -229,7 +241,8 @@ function _r_box_integral(poly, config, budget)
     C, C0, nullity = get_C_C0_nullity(poly)
     d = size(C, 2)
     # Rectangles need no vertex enumeration or triangulation.
-    lower, upper = collect(config.box[1]), collect(config.box[2])
+    T = Rational{BigInt}
+    lower, upper = zeros(T, d), ones(T, d)
     rectangle = true
     for i in axes(C, 1)
         nz = findall(!iszero, C[i, :])
@@ -240,20 +253,17 @@ function _r_box_integral(poly, config, budget)
         bound = -C0[i] / C[i, j]
         C[i, j] > 0 ? (lower[j] = max(lower[j], bound)) : (upper[j] = min(upper[j], bound))
     end
-    T = Rational{BigInt}
-    box_volume = prod(T(config.box[2][i]) - T(config.box[1][i]) for i in 1:d)
     exact_volume = if rectangle
-        prod(T(upper[i]) - T(lower[i]) for i in 1:d)
+        prod(upper - lower)
     else
         # The backend materializes vertices and all simplices. Bound their
         # combinatorial upper limits before asking it to allocate either set.
         binomial(big(size(C, 1)), d) <= config.max_cells || throw(_RLimit(
             :geometry_limit, "Vertex enumeration's combinatorial bound exceeds max_cells."))
-        exact = Polyhedra.polyhedron(Polyhedra.hrep(-T.(Matrix(C)), T.(C0)), CDDLib.Library(:exact))
-        nvertices = Polyhedra.npoints(exact)
+        nvertices = Polyhedra.npoints(poly)
         binomial(big(nvertices), d + 1) <= config.max_cells || throw(_RLimit(
             :geometry_limit, "Triangulation's combinatorial bound exceeds max_cells."))
-        triangles = Polyhedra.triangulation(exact)
+        triangles = Polyhedra.triangulation(poly)
         length(triangles) <= config.max_cells || throw(_RLimit(:geometry_limit))
         value = zero(T)
         for simplex in triangles
@@ -264,7 +274,9 @@ function _r_box_integral(poly, config, budget)
         value
     end
     _r_check_budget(budget)
-    return _RIntegral(Float64(exact_volume / box_volume), 0.0, :polytope, :exact, 0)
+    value = Float64(exact_volume)
+    exact_volume > 0 && iszero(value) && throw(_RLimit(:precision_not_met, "Positive box fraction is below Float64 range."))
+    return _RIntegral(value, 0.0, :polytope, :exact, 0)
 end
 
 function _r_integral(poly, config, cache, budget)
@@ -285,13 +297,13 @@ function _r_integral(poly, config, cache, budget)
         C, _, _ = get_C_C0_nullity(poly)
         # Unconstrained directions and one-dimensional probabilities are exact;
         # MvNormalCDF itself requires at least two Gaussian variables.
-        angle = config.method === :qmc && rank(Matrix(C)) > 1 ? nothing : _r_low_dimensional_angle(C)
+        A = _r_numeric_normals(C)
+        angle = config.method === :qmc && rank(A) > 1 ? nothing : _r_low_dimensional_angle(A)
         if !isnothing(angle)
             _RIntegral(angle, 32eps(Float64) * max(angle, eps(Float64)), :analytic, :roundoff, 0)
         elseif config.method === :deterministic
             throw(_RLimit(:method_unavailable))
         else
-            A = Matrix{Float64}(C)
             for row in eachrow(A)
                 row ./= norm(row)
             end
@@ -389,7 +401,7 @@ function _r_result(polys, ids, domain, coordinates, version, config, cache; doma
             for p in vcat([target_domain], targets, cells)
                 _r_full(p) || continue
                 C, _, _ = get_C_C0_nullity(p)
-                rank(Matrix(C)) > (config.method === :qmc ? 1 : 3) && push!(qmc_keys, _r_key(p))
+                rank(_r_numeric_normals(C)) > (config.method === :qmc ? 1 : 3) && push!(qmc_keys, _r_key(p))
             end
             budget.integral_quota = fld(config.maxevals, max(1, length(qmc_keys)))
         end
@@ -466,8 +478,105 @@ end
 
 function calc_R(object::Union{Bnc, BindRegime, CatalysisRegime, BncRegime, CatalysisData};
     constraints=nothing, coordinates=:auto, regimes=nothing, kwargs...)
+    if object isa Bnc && !isnothing(object.catalysis)
+        chart = coordinates isa ParameterCoordinates ? coordinates.coordinate_system : coordinates
+        chart === :auto && !isnothing(constraints) && (chart = constraints.coordinate_system)
+        physical_selection = regimes isa Union{SteadyStateRegime,AbstractVector{SteadyStateRegime}} ||
+            (regimes isa Union{AbstractVector,Tuple,AbstractSet} && any(r -> r isa SteadyStateRegime, regimes))
+        if physical_selection || (object.catalysis isa SteadyStateCatalysis && chart in (:auto, :wKk))
+            return calc_R(_steady_catalysis(object); constraints, coordinates, regimes, kwargs...)
+        end
+    end
     analysis = analyze_regimes(object; constraints, coordinates, regimes)
     return calc_R(analysis; kwargs...)
+end
+
+"""
+    calc_R(catalysis::SteadyStateCatalysis; regimes=:all, constraints=nothing, box=nothing, ...)
+    calc_R(regime::SteadyStateRegime; ...)
+    calc_R(regimes::AbstractVector{SteadyStateRegime}; ...)
+
+Measure the union of the selected physical regimes' closed projections in
+`wKk`. The denominator is the externally allowed parameter region. A finite
+log-coordinate `box` gives uniform log-volume, and the default without a box
+uses recession-cone angles. Overlapping projections count once in `result.R`.
+
+`calc_R(model)` uses this catalog for qcat-free catalysis. For a model with
+an explicit dynamic chart, pass physical regime objects to select this catalog.
+"""
+function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
+    coordinates=:auto, filter::Union{Nothing,Function}=nothing, kwargs...)
+    _steady_catalysis(cn.owner) === cn || throw(ArgumentError("This physical catalysis definition is stale."))
+    if coordinates isa ParameterCoordinates
+        isnothing(constraints) || throw(ArgumentError("Pass either parameter coordinates or constraints."))
+        constraints = parameter_constraints(coordinates)
+    elseif !(coordinates in (:auto, :wKk))
+        throw(ArgumentError("Physical steady-state coverage uses :wKk coordinates."))
+    end
+    isnothing(constraints) && (constraints = parameter_constraints(cn; coordinates=:wKk))
+    axes = constraints.parameter_coordinates
+    (axes.model === cn.bn || axes.model === cn.owner) ||
+        throw(ArgumentError("Constraints belong to a different model."))
+    axes.coordinate_system === :wKk && axes.original_symbols == wKk_symbol(cn) ||
+        throw(ArgumentError("Constraints must use the physical wKk parameter order."))
+    catalog = get_bnc_regimes(cn.owner)
+    selection = isnothing(regimes) ? :all : regimes isa SteadyStateRegime ? (regimes,) : regimes
+    ids = _analysis_selected_ids(catalog, selection)
+    isnothing(filter) || filter!(id -> filter(catalog[id]), ids)
+    log_primes = Dict{Int,Rational{BigInt}}()
+    polys = [_steady_parameter_poly(catalog[id], log_primes) for id in ids]
+    return _r_raw_regions(polys, ids; constraints, kwargs...)
+end
+
+calc_R(r::SteadyStateRegime; regimes=r, kwargs...) = calc_R(r.network; regimes, kwargs...)
+function calc_R(regimes::AbstractVector{SteadyStateRegime}; kwargs...)
+    isempty(regimes) && throw(ArgumentError("An empty selection requires calc_R(model; regimes=regimes)."))
+    return calc_R(first(regimes).network; regimes, kwargs...)
+end
+
+function _r_constraint_map(constraints::ParameterConstraints)
+    axes = constraints.parameter_coordinates
+    T = Rational{BigInt}
+    chart = constraints.equality_chart
+    if !isnothing(chart)
+        # Correct pivot coordinates in the chart in which the equality solver
+        # ran, then compose with the user map. This preserves translated and
+        # identified coordinates as well as incidences such as 3a=b.
+        F, F0 = T.(chart.F), T.(chart.F0)
+        C, b = T.(constraints.C), T.(constraints.C0)
+        if chart.original
+            b = b + C * F0
+            C = C * F
+        end
+        m = constraints.nullity
+        E, e = C[1:m, :], b[1:m]
+        basis, offset = T.(chart.basis), T.(chart.offset)
+        # Correct only dependent variables for a free-variable chart. For an
+        # orthonormal chart move in the row space, orthogonal to the slice.
+        _, independent = rref_exact(permutedims(hcat(E, e)))
+        if length(independent) == size(basis, 1) - size(basis, 2)
+            equations = E[independent, :]
+            directions = if isnothing(chart.free_columns)
+                transpose(equations)
+            else
+                pivots = setdiff(1:size(E, 2), chart.free_columns)
+                Matrix{T}(I, size(E, 2), size(E, 2))[:, pivots]
+            end
+            residuals = hcat(equations * basis, equations * offset + e[independent])
+            system = equations * directions
+            solved, pivots = rref_exact(hcat(system, residuals))
+            if pivots == collect(1:size(system, 2))
+                correction = directions * solved[:, size(system, 2)+1:end]
+                basis -= correction[:, 1:end-1]
+                offset -= correction[:, end]
+                G = C[m+1:end, :]
+                return F * basis, F * offset + F0, G * basis, G * offset + b[m+1:end]
+            end
+        end
+    end
+    # Explicit compiled charts and tolerance-based rank reductions retain
+    # the parameterization provided by ParameterConstraints.
+    return T.(axes.F), T.(axes.F0), T.(constraints.reduced_inequality_C), T.(constraints.reduced_inequality_C0)
 end
 
 function _r_raw_regions(polys, ids; constraints=nothing, coordinates=nothing, kwargs...)
@@ -476,17 +585,23 @@ function _r_raw_regions(polys, ids; constraints=nothing, coordinates=nothing, kw
     d = isempty(polys) ? (isnothing(constraints) ? length(coordinates) : length(constraints.parameter_coordinates.original_symbols)) : fulldim(first(polys))
     all(fulldim(p) == d for p in polys) || throw(DimensionMismatch("Region dimensions must agree."))
     if isnothing(constraints)
-        domain = get_polyhedron(zeros(0, d), Float64[])
+        domain = _steady_rational_poly(zeros(Int, 0, d), Rational{BigInt}[], 0)
         symbols = isnothing(coordinates) ? [Symbol(:y, i) for i in 1:d] : Symbol.(coordinates)
-        regions = [_poly_normalized_copy(p) for p in polys]
+        regions = polys
         feasible = true
     else
         constraints isa ParameterConstraints || throw(ArgumentError("constraints must be ParameterConstraints."))
         length(constraints.parameter_coordinates.original_symbols) == d || throw(DimensionMismatch("Constraints do not match the input parameter space."))
-        regions = [get_polyhedron(restrict_polyhedron(p, constraints)) for p in polys]
-        geometry = _analysis_domain_geometry(constraints)
-        domain, feasible = geometry.poly, geometry.feasible
-        symbols = constraints.parameter_coordinates.reduced_symbols
+        axes = constraints.parameter_coordinates
+        symbols = axes.reduced_symbols
+        F, F0, G, g = _r_constraint_map(constraints)
+        domain = _steady_rational_poly(G, g, 0)
+        feasible = constraints.compatible && (isempty(symbols) ? all(>=(0), g) : !isempty(domain))
+        regions = map(polys) do p
+            exact = polyhedron(hrep(p), CDDLib.Library(:exact))
+            C, b, ne = get_C_C0_nullity(exact)
+            _steady_rational_poly(vcat(C * F, G), vcat(b + C * F0, g), ne)
+        end
     end
     length(symbols) == (isnothing(constraints) ? d : length(constraints.parameter_coordinates.reduced_symbols)) ||
         throw(DimensionMismatch("Coordinate names must match the independent dimension."))
@@ -506,7 +621,7 @@ function calc_R(regimes::AbstractVector{<:AbstractRegime}; kwargs...)
     return calc_R(first(regimes); regimes, kwargs...)
 end
 calc_R(C::AbstractMatrix, C0::AbstractVector; nullity::Integer=0, kwargs...) =
-    calc_R(get_polyhedron(C, C0, nullity); kwargs...)
+    calc_R(_steady_rational_poly(C, _steady_offsets(C0, Dict{Int,Rational{BigInt}}()), nullity); kwargs...)
 
 function calc_R(paths::SIMOPaths; regimes=:all, constraints=nothing, kwargs...)
     ids = regimes === :all ? get_indices(paths) : get_indices(paths, regimes isa Integer ? [regimes] : regimes)

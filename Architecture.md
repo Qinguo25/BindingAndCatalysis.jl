@@ -843,6 +843,49 @@ offset. This preserves exact log-term cancellations instead of carrying a
 rationalized floating-point intercept into the affine map. Unmatched
 interfaces retain the numerical plane; discovery itself remains numerical.
 
+### Physical steady-state adjacency
+
+`steady_state_regime_graph(model)` uses the IDs of `get_bnc_regimes(model)`.
+Each native cell is the closure of its physical dominance choices in
+realizable log species and flux coordinates. Computation in augmented
+`(log x, log k)` coordinates enforces the rate map
+$\log v=\Pi\log x+F\log k+F_0$ directly. The map to `(log x, log v)`
+has the same kernel on every cell and intersection. Subtracting
+$\dim\ker F$ from the augmented dimension gives the physical source
+dimension. The largest nonempty cell dimension defines the top dimension.
+Lower-dimensional cells retain their catalog IDs and stay isolated.
+
+The catalog enumerates compatible winners. For weighted comparisons, the
+initial search uses a zero margin cutoff. A candidate is a finite open
+cell if the strict inequalities admit a common positive slack,
+checked by relative dimension with rational CDD. The homogeneous
+asymptotic test uses the existing linear program.
+
+Two top-dimensional cells are neighbors when their source closures share
+a face of dimension one less. Several dominance labels can switch on the
+same face. Exact tangent ranks screen candidate pairs. Rational CDD computes
+the source intersections and wall images. Rational offsets are exact.
+For other offsets, each prime logarithm uses a shared approximation at the
+current `BigFloat` precision. Substitution of
+$\log_{10}5=1-\log_{10}2$ preserves this identity exactly in the resulting
+rational geometry. The shared wall in parameter space is the image of the
+source face.
+The cell map sends the winning conserved terms to `log w`, the binding
+equations to `log K`, and retains the original `log k` values. On a tie,
+both incident cells assign the same value to each conserved total.
+Thus the projected wall remains well defined if a species map is singular
+or two parameter images overlap. The reported parameter dimension includes
+directions in $\ker F$. The full wall support can be projected on demand
+with `steady_state_wall_image(report, i, j)`.
+
+The wall classification records what happens to the source direction
+transverse to the facet. When an incident cell projects to the same
+dimension as the wall, `:collapse` identifies the affected endpoint.
+Otherwise both endpoint images gain one dimension. Distinct affine hulls
+give `:distinct_hulls`. Within a common hull, inward directions on the
+same side of the projected wall give `:fold`, and opposite sides give
+`:through`.
+
 ## Compiled Classifiers and Assignment
 
 `src/regime_assign.jl` compiles qK hyperplane incidence data into a
@@ -973,6 +1016,12 @@ recession-cone solid angle in independent logarithmic coordinates. With
 `box=(lower, upper)`, it measures finite affine volume. Explicit
 `asymptotic=true` with a box intersects the homogenized supports with that box.
 The denominator is the allowed external domain under the same convention.
+
+A model with physical catalysis and no `qcat` uses the physical catalog by
+default. On a model with a dynamic chart, passing physical regime objects
+to `calc_R` selects the same physical calculation. It measures the union
+of their `(log w, log K, log k)` projections directly and returns per-regime
+estimates keyed by physical catalog ID.
 
 `src/RegimeMonteCarlo.jl` implements the default `method=:monte_carlo`. It
 counts union membership directly using a shared deterministic sample stream,
@@ -1309,6 +1358,7 @@ Maintenance notes:
    - `RegimeConstraints.jl`
    - `steady_state_regimes.jl`
    - `steady_state_stability.jl`
+   - `steady_state_projection.jl` and `steady_state_graph.jl`
    - `finite_steady_state_diagnostics.jl`
    - `finite_steady_states.jl`
    - `RegimeAnalysis.jl`
@@ -1376,6 +1426,9 @@ package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
 ### Graphs, Symbolics, and Workflows
 
 - `src/*RegimeGraph.jl`: binding, catalysis, and Bnc graph construction.
+- `src/steady_state_graph.jl` builds physical source adjacency and retains the
+  common wall geometry. `src/steady_state_projection.jl` projects tangent
+  spaces and classifies how branches meet in parameter coordinates.
 - `src/utils/recession_geometry.jl`: polyhedron/facet/native-edge diagnostics.
 - `src/utils/recession_graph.jl`: temporary recession edge policy for graph views.
 - `src/FiberChamber.jl` and `src/fiber/core.jl`: variation subspaces, quotient

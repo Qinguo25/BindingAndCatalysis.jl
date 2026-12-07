@@ -132,7 +132,13 @@ struct ParameterConstraints
     compatible::Bool
     residual::Float64
     notes::Vector{String}
+    # Original chart and equality solution, before floating-point composition.
+    # Used to preserve exact incidences when restricting rational polyhedra.
+    equality_chart::Union{Nothing,NamedTuple}
 end
+
+ParameterConstraints(coordinates, C, C0, nullity, symbols, G, g, compatible, residual, notes) =
+    ParameterConstraints(coordinates, C, C0, nullity, symbols, G, g, compatible, residual, notes, nothing)
 
 function Base.getproperty(constraints::ParameterConstraints, sym::Symbol)
     coordinates = getfield(constraints, :parameter_coordinates)
@@ -181,7 +187,7 @@ function _copy_parameter_constraints(constraints::ParameterConstraints)
         owned, copy(constraints.C), copy(constraints.C0), constraints.nullity,
         copy(constraints.source_symbols), copy(constraints.reduced_inequality_C),
         copy(constraints.reduced_inequality_C0), constraints.compatible,
-        constraints.residual, copy(constraints.notes),
+        constraints.residual, copy(constraints.notes), deepcopy(constraints.equality_chart),
     )
 end
 
@@ -880,6 +886,10 @@ function _parameter_constraints_from_coordinates(
         subspace.compatible,
         subspace.residual,
         vcat(coordinate_object.notes, notes),
+        rank_reduction == 0 ? nothing : (;
+            F=copy(coordinate_object.F), F0=copy(coordinate_object.F0),
+            original=symbols === :original, basis=y_basis, offset=y_offset,
+            free_columns=subspace.free_columns),
     )
 end
 

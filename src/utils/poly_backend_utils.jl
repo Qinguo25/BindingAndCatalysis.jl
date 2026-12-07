@@ -11,7 +11,8 @@ end
 function _poly_normalized_copy(
     poly::Polyhedron; canonicalize::Bool=true, detect_linearities::Bool=true
 )
-    out = polyhedron(hrep(poly), POLY_BACK_END)
+    backend = Polyhedra.coefficient_type(poly) <: Rational ? CDDLib.Library(:exact) : POLY_BACK_END
+    out = polyhedron(hrep(poly), backend)
     return _poly_normalize!(
         out; detect_linearities=detect_linearities, remove_redundancy=canonicalize
     )

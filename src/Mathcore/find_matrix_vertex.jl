@@ -319,30 +319,37 @@ end
 # ============================================================
 
 function _enumerate_all_regimes(helper::MatrixHelper, eps::Float64=1e-9)
+    offsets = Float64[h.c0 for h in helper.hyperplanes]
+    return _enumerate_all_regimes(helper, offsets, eps, 1e-15)
+end
+
+function _enumerate_all_regimes(
+    helper::MatrixHelper, offsets::AbstractVector{T}, margin::T, tolerance::T,
+) where {T<:Real}
     any(isempty, helper.J) && return Vector{Int}[], Bool[]
     d = length(helper.J)
     n = helper.n
     order = sortperm(helper.J; by=length, rev=true)
 
-    weighted_edges = Vector{Vector{Vector{Tuple{Int, Float64}}}}(undef, d)
+    weighted_edges = Vector{Vector{Vector{Tuple{Int, T}}}}(undef, d)
     @inbounds for i in 1:d
-        by_choice = Vector{Vector{Tuple{Int, Float64}}}(undef, length(helper.J[i]))
+        by_choice = Vector{Vector{Tuple{Int, T}}}(undef, length(helper.J[i]))
         for t in eachindex(helper.J[i])
             refs = helper.choice_map[i][t]
-            edges = Vector{Tuple{Int, Float64}}(undef, length(refs))
+            edges = Vector{Tuple{Int, T}}(undef, length(refs))
             for s in eachindex(refs)
                 hid, sign = refs[s]
                 h = helper.hyperplanes[hid]
                 competitor = sign == 1 ? h.v : h.u
-                oriented_c0 = sign == 1 ? h.c0 : -h.c0
-                edges[s] = (competitor, oriented_c0 - eps)
+                oriented_c0 = sign == 1 ? offsets[hid] : -offsets[hid]
+                edges[s] = (competitor, oriented_c0 - margin)
             end
             by_choice[t] = edges
         end
         weighted_edges[i] = by_choice
     end
 
-    adj = [Vector{Tuple{Int, Float64}}() for _ in 1:n]
+    adj = [Vector{Tuple{Int, T}}() for _ in 1:n]
     dag_adj = [Int[] for _ in 1:n]
 
     chosen = Vector{Int}(undef, d)
@@ -377,19 +384,17 @@ function _enumerate_all_regimes(helper::MatrixHelper, eps::Float64=1e-9)
     end
 
     function has_neg_cycle(seeds::Vector{Int})::Bool
-        dist = fill(Inf, n)
+        dist = zeros(T, n)
+        reached = falses(n)
         inq = falses(n)
         cnt = zeros(Int, n)
         q = Int[]
         sizehint!(q, max(length(seeds), 8))
 
         @inbounds for u in seeds
-            if !inq[u]
-                dist[u] = 0.0
+            if !reached[u]
+                reached[u] = inq[u] = true
                 push!(q, u)
-                inq[u] = true
-            else
-                dist[u] = 0.0
             end
         end
 
@@ -402,7 +407,8 @@ function _enumerate_all_regimes(helper::MatrixHelper, eps::Float64=1e-9)
 
             @inbounds for (v, w) in adj[u]
                 nd = du + w
-                if nd + 1e-15 < dist[v]
+                if !reached[v] || nd + tolerance < dist[v]
+                    reached[v] = true
                     dist[v] = nd
                     if !inq[v]
                         push!(q, v)

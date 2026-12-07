@@ -33,7 +33,8 @@ function _r_mc_geometry(poly)
         return (; C=zeros(0, fulldim(poly)), C0=Float64[], exact_zero=true)
     end
     C, C0, _ = get_C_C0_nullity(poly)
-    return (; C=Matrix{Float64}(C), C0=Float64.(C0), exact_zero=false)
+    rows = _r_numeric_normals(C, C0)
+    return (; C=rows[:, 1:end-1], C0=rows[:, end], exact_zero=false)
 end
 
 function _r_mc_draw!(points, rng, box)
@@ -41,10 +42,6 @@ function _r_mc_draw!(points, rng, box)
         Random.randn!(rng, points)
     else
         Random.rand!(rng, points)
-        lower, upper = box
-        for j in axes(points, 2), i in axes(points, 1)
-            points[i, j] = lower[i] + points[i, j] * (upper[i] - lower[i])
-        end
     end
     return points
 end

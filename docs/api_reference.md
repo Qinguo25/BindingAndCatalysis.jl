@@ -26,6 +26,7 @@ then follow the linked guide sections for argument and result contracts.
 | --- | --- | --- |
 | Binding catalog | `get_binding_regimes`, `get_binding_indices`, `get_binding_perms`, `get_binding_regime`, `find_all_regimes!` | [Objects versus catalog IDs versus permutations](user_guide.md#5-binding-regimes) |
 | Physical steady-state catalog | `get_bnc_regimes`, `get_bnc_indices`, `get_bnc_regime`, `assign_bnc_regime_wKk`, `bnc_regime_diagnostics` | [Conserved-total and flux dominance](user_guide.md#steady-state-flux-selection) |
+| Physical steady-state adjacency and parameter coverage | `steady_state_regime_graph`, `steady_state_wall_image`, `calc_R` | [Source facets and the fraction covered by selected cells](user_guide.md#shared-facets-and-parameter-coverage) |
 | Dynamic matched catalog and component flux regimes | `get_dynamic_regimes`, `get_dynamic_regime`, `assign_dynamic_regime_wKk`, `get_catalysis_regime`, `get_catalysis_regimes`, `dynamic_regime_diagnostics` | [Stationary regimes and feasibility](user_guide.md#10-catalysis-and-bnc-regimes) |
 | Filter source regimes | `filter_regimes`, `filter_regimes_mask`, `filter_regimes_with_mask`, `get_nullity`, `is_singular`, `is_asymptotic` | [Binding filters](user_guide.md#5-binding-regimes), [BNC filters](user_guide.md#10-catalysis-and-bnc-regimes) |
 | Assign a representative | `assign_regime_x_index`, `assign_regime_qK_index`, `assign_regime_x`, `assign_regime_qK`, `assign_bnc_regime_wKk` | [Return values, ties, and all-closure membership](user_guide.md#6-assigning-points-to-regimes) |

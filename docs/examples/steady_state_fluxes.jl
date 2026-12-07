@@ -28,6 +28,25 @@ for rate_ratio in (0.01, 100.0)
     println("kAB/kBA = ", rate_ratio, ", dominant term in A+B = ", A > B ? :A : :B)
 end
 
+# dx/dt = 1 + x^2 - k*x. Only the loss rate k is free.
+fold_model = Bnc(
+    N=zeros(Int, 0, 1), L=ones(Int, 1, 1), x_sym=[:x],
+    Γ=[1 1 -1], Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1),
+    k_sym=[:k],
+)
+cells = get_bnc_regimes(fold_model)
+report = steady_state_regime_graph(fold_model)
+@assert length(cells) == 2 && only(values(report.walls)).kind == :fold
+i, j = only(keys(report.walls))
+wall_image = steady_state_wall_image(report, i, j)
+@assert [0.0] in wall_image && !([0.5] in wall_image)
+# Both branches project to log10(k) >= 0, so their images overlap completely.
+box = ([-1.0], [1.0])
+for selected in ([first(cells)], cells)
+    coverage = calc_R(fold_model; regimes=selected, box=box, method=:deterministic)
+    @assert coverage.R ≈ 0.5
+end
+
 # X+Y ⇌ C with constant inflow and first-order loss of each free species.
 # qX=X+C and qY=Y+C can both be dominated by the same complex.
 inflow_outflow = Bnc(

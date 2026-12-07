@@ -702,6 +702,48 @@ The [runnable example](examples/steady_state_fluxes.jl) obtains both with
 `get_affine_wKk2x` for a regular regime's species map, and
 `get_C_C0_nullity_xk` or `get_C_C0_nullity_wKk` for its conditions.
 
+### Shared facets and parameter coverage
+
+`report = steady_state_regime_graph(model)` joins physical regimes whose closures
+share a facet in realizable $\log(x,v)$ space. Adjacency is tested between
+cells of maximal source dimension. Each vertex uses its physical catalog ID.
+Inspect `report.graph` for adjacency and `report.walls[(i,j)]` for the
+classification of the shared facet, with `i<j`.
+`steady_state_wall_image(report, i, j)` returns its image in $\log(w,K,k)$.
+Parameter images can overlap for branches that share no source facet.
+
+For $\dot x=1+x^2-kx$, the two dominant balances give $x=1/k$ and $x=k$.
+Their source branches meet at $x=k=1$. The wall projects to $\log_{10}k=0$,
+and both cells project to the same half-line $\log_{10}k\geq0$, giving
+`wall.kind == :fold`. The finite equation has its double root at $k=2$.
+
+Opposite sides in a common projected affine hull give `:through`.
+`:distinct_hulls` indicates different projected affine hulls. With `:collapse`,
+at least one cell has the same projected dimension as its wall.
+
+Over a uniform log box $-1\leq\log_{10}k\leq1$, either branch covers half
+the interval, and selecting both still gives $R_{\rm idx}=1/2$.
+`calc_R` measures the union of the selected parameter images, counting
+overlap once. Pass the physical cell objects to select the same catalog with
+or without a dynamic chart:
+
+```julia
+fold_model = Bnc(N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 -1],
+    Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1), k_sym=[:k])
+report = steady_state_regime_graph(fold_model)
+only(values(report.walls)).kind  # :fold
+
+cells = get_bnc_regimes(fold_model)
+coverage = calc_R(fold_model; regimes=cells, box=([-1.0], [1.0]), method=:deterministic)
+coverage.R  # 0.5
+```
+
+Box axes follow `wKk_symbol(model)` for unconstrained parameters. With external
+constraints the denominator is the allowed region in the chosen coordinates.
+Without a box, the default estimates a solid-angle fraction using isotropic
+directions of the recession cones. The [runnable example](examples/steady_state_fluxes.jl)
+checks the shared wall and the finite-box fraction.
+
 ### Local stability under strong dominance
 
 `regime_stability(rgm; max_vertices=256)` returns `:stable`, `:unstable`, or
