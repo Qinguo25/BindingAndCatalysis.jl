@@ -503,6 +503,17 @@ SIMO also imposes a scan-specific recession condition on binding paths.
 physical dominance labels and binding/SIMO helpers. The log/linear display
 choice is controlled by `log_space`.
 
+### Catalytic SIMO slices
+
+`steady_state_simo` fixes all but one original log parameter and slices the
+physical catalog. Each regular segment carries affine maps for every species
+and active flux. Only a shared source facet on this slice can join endpoints.
+A branch follows the connected segments through regular folds; a monotone
+path stops at each fold. Unresolved contacts retain their own diagnostics.
+Querying a snapshot groups identical full states and preserves their regime
+and path memberships. The optional plot uses this same topology for every
+output. See the [public API index](docs/api_reference.md) for the example.
+
 ## Fiber/Chamber and SIMO Workflow
 
 The geometric contract and planned higher-dimensional generalization are in
@@ -703,6 +714,7 @@ Maintenance notes:
 | --- | --- |
 | Binding model and catalog | `BindingAndCatalysis.jl`, `BindingRegime.jl`, `RegimeCore.jl` |
 | Physical catalytic definition, cells and projection | `steady_state_catalysis.jl`, `steady_state_regimes.jl`, `steady_state_projection.jl` |
+| Catalytic SIMO slices and paths | `steady_state_simo.jl`, `steady_state_simo_topology.jl` |
 | Physical adjacency and stability | `steady_state_graph.jl`, `steady_state_stability.jl` |
 | Finite equilibria and trajectories | `finite_steady_states.jl`, `finite_steady_state_diagnostics.jl`, `catalysis_dynamics.jl` |
 | Restrictions, analysis and coverage | `RegimeConstraints.jl`, `RegimeAnalysis.jl`, `RegimeIntegration.jl`, `RegimeMonteCarlo.jl` |

@@ -48,12 +48,21 @@
         @test length(edge_rows) == length(expr_rows) - 1
 
         if get(ENV, "BNC_TEST_PLOTS", "false") == "true"
-            @eval using Makie
-            @eval using GraphMakie
+            @eval using CairoMakie, GraphMakie, ImageFiltering
             fig = SIMO_plot(
                 pths, 1:2; observe_x=[1, 2], npoints=32, show_regime_colorbar=false
             )
-            @test fig isa Makie.Figure
+            @test fig isa CairoMakie.Figure
+
+            catalytic = _scalar_flux_balance([1,1,-1], [0,2,1], reshape([0,0,1], :, 1);
+                x_sym=[:X], k_sym=[:k], v_sym=[:supply,:growth,:loss])
+            slice = steady_state_simo(catalytic; input=:k, logwKk=[0])
+            exact = finite_steady_states(catalytic; k=[3])
+            f, panels = plot_steady_state_simo(slice; outputs=[(:x,:X), (:v,:growth)],
+                exact_samples=[exact_log10(3) => exact], highlight_path=first(slice.paths).id)
+            @test f isa CairoMakie.Figure && length(panels) == 2
+            @test all(ax -> length(ax.scene.plots) == 5, panels) # Two paths, one fold, two finite roots
+            @test_throws ArgumentError plot_steady_state_simo(slice; outputs=[(:v,:X)])
         end
     end
 end

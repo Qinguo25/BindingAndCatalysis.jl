@@ -215,3 +215,166 @@ function SIMO_plot(
     fig, _ = SIMO_plot(grh, first(path_idxs); title=title, kwargs...)
     return fig
 end
+
+function _steady_simo_plot_outputs(slice, outputs)
+    selectors = if isnothing(outputs)
+        [(:x, name) for name in slice.x_symbols]
+    elseif outputs isa Tuple && length(outputs) == 2 && first(outputs) isa Symbol
+        (outputs,)
+    else
+        outputs
+    end
+    isempty(selectors) && throw(ArgumentError("Select at least one species or active flux."))
+    return map(selectors) do selector
+        selector isa Tuple && length(selector) == 2 ||
+            throw(ArgumentError("Use (:x, species_name) or (:v, flux_name) for each output."))
+        kind, name = selector
+        symbols = if kind === :x
+            slice.x_symbols
+        elseif kind === :v
+            slice.v_symbols
+        else
+            throw(ArgumentError("Unknown output kind $kind. Choose :x or :v."))
+        end
+        idx = findfirst(==(name), symbols)
+        isnothing(idx) && throw(ArgumentError("Unknown $kind output $name. Available: $symbols."))
+        return (; kind, name, idx)
+    end
+end
+
+function _steady_simo_plot_range(slice, loginput_range, samples)
+    if !isnothing(loginput_range)
+        length(loginput_range) == 2 || throw(ArgumentError("Supply two log-input limits."))
+        lo, hi = Float64.(loginput_range)
+        all(isfinite, (lo, hi)) && lo < hi ||
+            throw(ArgumentError("loginput_range must be finite and increasing."))
+        return lo, hi
+    end
+    finite = Float64[first(sample) for sample in samples]
+    for item in Iterators.flatten((slice.segments, slice.points, slice.degeneracies)), t in item.interval
+        isfinite(t) && push!(finite, Float64(t))
+    end
+    isempty(finite) && return (-1.0, 1.0)
+    lo, hi = extrema(finite)
+    pad = max(1.0, 0.1 * (hi - lo))
+    return lo - pad, hi + pad
+end
+
+function _steady_simo_plot_value(seg, out, t)
+    slopes, offsets = out.kind === :x ? (seg.x_slope, seg.x_offset) : (seg.v_slope, seg.v_offset)
+    return Float64(slopes[out.idx]) * t + Float64(offsets[out.idx])
+end
+
+function _steady_simo_plot_samples(samples, slice)
+    return map(collect(samples)) do sample
+        sample isa Pair || throw(ArgumentError("Use loginput => finite_steady_states(...) for each sample."))
+        t, report = sample
+        t isa Real && isfinite(Float64(t)) || throw(ArgumentError("Sample log inputs must be finite numbers."))
+        report.completeness in (:inconclusive, :numerically_complete) ||
+            throw(ArgumentError("Unknown steady-state report completeness."))
+        for root in report.roots
+            length(root.x) == length(slice.x_symbols) && length(root.v) == length(slice.v_symbols) ||
+                throw(DimensionMismatch("Sample species and active fluxes must match the slice."))
+            all(v -> isfinite(v) && v > 0, root.x) && all(v -> isfinite(v) && v > 0, root.v) ||
+                throw(ArgumentError("Sample concentrations and fluxes must be positive and finite."))
+        end
+        return Float64(t) => report
+    end
+end
+
+"""
+    plot_steady_state_simo(slice; outputs=nothing, loginput_range=nothing,
+        highlight_path=nothing, highlight_branch=nothing, exact_samples=(), size=...)
+
+Draw all regular dominance segments and fold points of a catalytic SIMO slice.
+Select named outputs with `[(:x, :A), (:v, :AB)]`; the default is all species.
+Both axes use base-10 logarithms. `loginput_range=(lo, hi)` controls the visible
+input window, including for unbounded paths. Highlight a branch or a monotone
+path by its integer ID across all panels. Shaded inputs or vertical marks
+locate unresolved geometry; isolated regular contacts have their own marker.
+
+Pass `exact_samples=[loginput => finite_steady_states(...), ...]` to overlay
+individual roots of the full equations, distinguished by stability. Supply
+the same network, active fluxes, rate order and fixed parameters used in the
+slice. Inconclusive samples mark their input even if no roots were found.
+Returns `(figure, axes)` with one axis per requested output.
+"""
+function plot_steady_state_simo(slice::SteadyStateSIMO; outputs=nothing, loginput_range=nothing,
+    highlight_path=nothing, highlight_branch=nothing, exact_samples=(), size=nothing)
+    isnothing(highlight_path) || isnothing(highlight_branch) ||
+        throw(ArgumentError("Choose a path or a branch to highlight."))
+    isnothing(highlight_path) || any(p -> p.id == highlight_path, slice.paths) ||
+        throw(ArgumentError("Unknown path ID $highlight_path."))
+    isnothing(highlight_branch) || any(b -> b.id == highlight_branch, slice.branches) ||
+        throw(ArgumentError("Unknown branch ID $highlight_branch."))
+    panels = _steady_simo_plot_outputs(slice, outputs)
+    samples = _steady_simo_plot_samples(exact_samples, slice)
+    lo, hi = _steady_simo_plot_range(slice, loginput_range, samples)
+
+    selected(p) = (isnothing(highlight_path) || p.id == highlight_path) &&
+                  (isnothing(highlight_branch) || p.branch_id == highlight_branch)
+    paths = sort(slice.paths; by=selected)
+    segments = Dict(s.regime_id => s for s in slice.segments)
+    palette = Makie.wong_colors()
+    fig = Figure(; size=isnothing(size) ? (810, 90 + 225 * length(panels)) : size)
+    Label(fig[0, 1], "Steady-state dominance approximation"; tellwidth=false)
+    axes_out = Axis[]
+    for (row, out) in enumerate(panels)
+        quantity = out.kind === :x ? "Species" : "Flux"
+        ax = Axis(fig[row, 1]; xlabel="log₁₀ $(slice.input_symbol)", ylabel="$quantity · log₁₀ $(out.name)")
+        push!(axes_out, ax)
+        for interval in unique([d.interval for d in slice.degeneracies])
+            l, h = max(lo, Float64(first(interval))), min(hi, Float64(last(interval)))
+            l > h && continue
+            if l == h
+                vlines!(ax, [l]; color=:gray55, linestyle=:dot, label="Unresolved slice")
+            else
+                vspan!(ax, l, h; color=(:gray55, 0.17), label="Unresolved slice")
+            end
+        end
+        for p in paths, id in p.regime_ids
+            seg = segments[id]
+            a, b = max(lo, Float64(first(seg.interval))), min(hi, Float64(last(seg.interval)))
+            a > b && continue
+            color = (palette[mod1(p.id, length(palette))], selected(p) ? 1.0 : 0.25)
+            label = "Branch $(p.branch_id) · path $(p.id)"
+            if a == b
+                scatter!(ax, [a], [_steady_simo_plot_value(seg, out, a)]; color, markersize=5, label)
+            else
+                lines!(ax, [a, b], [_steady_simo_plot_value(seg, out, t) for t in (a, b)];
+                       color, linewidth=selected(p) ? 2.8 : 1.5, label)
+            end
+        end
+        for point in slice.points
+            t = Float64(first(point.interval))
+            lo <= t <= hi || continue
+            scatter!(ax, [t], [_steady_simo_plot_value(point, out, t)];
+                color=:gray45, marker=:diamond, label="Isolated slice point")
+        end
+        for fold in slice.folds
+            t = Float64(fold.input)
+            lo <= t <= hi || continue
+            seg = segments[first(fold.regimes)]
+            scatter!(ax, [t], [_steady_simo_plot_value(seg, out, t)];
+                color=:black, marker=:circle, markersize=8, label="Regime fold")
+        end
+        for (t, report) in samples
+            lo <= t <= hi || continue
+            if report.completeness === :inconclusive
+                vlines!(ax, [t]; color=:gray35, linestyle=:dash, label="Inconclusive sample")
+            elseif isempty(report.roots)
+                vlines!(ax, [t]; color=:gray55, linestyle=:dot, label="Sample: no positive roots")
+            end
+            for root in report.roots
+                values = out.kind === :x ? root.x : root.v
+                marker = root.stability === :stable ? :circle : root.stability === :unstable ? :utriangle : :rect
+                scatter!(ax, [Float64(t)], [log10(values[out.idx])]; marker, color=:white,
+                    strokecolor=:black, strokewidth=1.5, markersize=11, label="Root: $(root.stability)")
+            end
+        end
+        xlims!(ax, lo, hi)
+    end
+    length(axes_out) > 1 && linkxaxes!(axes_out...)
+    isempty(first(axes_out).scene.plots) || Legend(fig[1:length(panels), 2], first(axes_out); unique=true)
+    return fig, axes_out
+end

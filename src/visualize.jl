@@ -57,3 +57,8 @@ end
 function plot_bnc_regime_partition(args...; kwargs...)
     return _visualization_extension_required(:plot_bnc_regime_partition)
 end
+
+export plot_steady_state_simo
+function plot_steady_state_simo(args...; kwargs...)
+    return _visualization_extension_required(:plot_steady_state_simo)
+end

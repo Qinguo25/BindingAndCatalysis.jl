@@ -626,7 +626,8 @@ overlap once. Pass the matching objects directly to select both branches.
 
 ```julia
 fold_model = Bnc(N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 -1],
-    Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1), k_sym=[:k])
+    Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1),
+    x_sym=[:x], k_sym=[:k], v_sym=[:inflow, :gain, :loss])
 report = steady_state_regime_graph(fold_model)
 only(values(report.walls)).kind  # :fold
 
@@ -961,7 +962,55 @@ For binding regimes, use `show_condition_qK(rgm)` and `show_expression_x(rgm)`.
 
 ## 15. SIMO Workflows
 
-For one-input sweeps and path summaries:
+### Catalytic steady-state SIMO
+
+Choose one input in `wKk_symbol(model)` and supply a full vector of reference
+values in that order, in base-10 log units. The input position is swept;
+all other coordinates stay at their supplied values. For the
+[fold model](#shared-facets-and-parameter-coverage), the only parameter is `k`.
+
+```julia
+s = steady_state_simo(fold_model; input=:k, logwKk=[0.0])
+length(s.branches), length(s.paths), only(s.folds).input  # 1 branch, 2 paths, log10(k) = 0
+at_three = steady_state_simo_responses(s, log10(3))
+sort([exp10(Float64(only(r.logx))) for r in at_three.responses])  # [1/3, 3] approximately
+```
+
+A **branch** follows connected segments of the dominance approximation in
+the full species and flux state. At a shared source facet where the input
+keeps moving in the same direction, the segments belong to one **path**.
+At a fold the input reverses and two monotone paths share an endpoint.
+Here their approximations, $x=1/k$ and $x=k$, meet at $k=1$. Querying
+`steady_state_simo_responses(s, 0)` gives one response with both path IDs.
+Each response carries its full `logx` and `logv` vectors, so outputs drawn
+from the same response refer to the same state.
+To query a fold exactly, pass its stored `input` to `steady_state_simo_responses`.
+For example, a boundary at $k=2$ can be queried with `exact_log10(2)`;
+rounding the log coordinate can move the query to one side of the fold.
+
+With [plotting enabled](../README.md#plotting), draw the species and its
+quadratic production flux on separate panels. Compare the two dominance
+predictions at $k=3$ with the two finite roots $x=(3\pm\sqrt{5})/2$.
+
+```julia
+roots_at_three = finite_steady_states(fold_model; k=[3.0])
+fig, axes = plot_steady_state_simo(s; outputs=[(:x, :x), (:v, :gain)],
+    loginput_range=(-0.25, 1.0), exact_samples=[log10(3) => roots_at_three])
+```
+
+The panels share path identities. Set `highlight_path` or `highlight_branch`
+to follow a particular path or branch across outputs. Exact samples appear
+as individual root markers with stability information. Supply each root
+report for the same model and fixed parameters as the slice. Coincident parameter
+intervals or crossings in one output panel alone give no source connection.
+Inspect `s.degeneracies` for unresolved contacts, such as a slice along a wall.
+The full equation $k=x+1/x$ folds at $k=2$. A time-dependent sweep also
+requires an initial state and an input protocol to determine which branch
+the trajectory follows.
+
+### Binding SIMO
+
+For binding input sweeps and path summaries:
 
 ```julia
 binding = Bnc(
@@ -983,8 +1032,7 @@ SIMO_plot(
 ```
 
 `SIMOPaths` and `SIMO_plot` use the binding layer in `:qK`, including when
-the model has attached catalysis. They do not enumerate catalytic steady-state
-paths in `:wKk`. `observe_x=[:S, :C]` requests separate output species, not the
+the model has attached catalysis. `observe_x=[:S, :C]` requests separate output species, not the
 weighted sum $aS+bC$. Weighted-observable dominance regimes and unspecified
 output weights do not yet have a path API.
 

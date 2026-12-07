@@ -32,7 +32,7 @@ end
 fold_model = Bnc(
     N=zeros(Int, 0, 1), L=ones(Int, 1, 1), x_sym=[:x],
     Γ=[1 1 -1], Π=reshape([0, 2, 1], 3, 1), F=reshape([0, 0, 1], 3, 1),
-    k_sym=[:k],
+    k_sym=[:k], v_sym=[:inflow, :gain, :loss],
 )
 # At k=1.5 both dominance approximations apply, although x^2-1.5*x+1 has no real root.
 cells = matching_steady_state_regimes(fold_model; logwKk=[log10(1.5)])
@@ -44,7 +44,16 @@ report = steady_state_regime_graph(fold_model)
 i, j = only(keys(report.walls))
 wall_image = steady_state_wall_image(report, i, j)
 @assert [0.0] in wall_image && !([0.5] in wall_image)
-# Both branches project to log10(k) >= 0, so their images overlap completely.
+# The two monotone paths meet at the dominance fold and both cover log10(k) >= 0.
+fold_slice = steady_state_simo(fold_model; input=:k, logwKk=[0.0])
+@assert length(fold_slice.branches) == 1 && length(fold_slice.paths) == 2
+@assert only(fold_slice.folds).input == 0
+at_three = steady_state_simo_responses(fold_slice, log10(3))
+@assert sort([exp10(Float64(only(r.logx))) for r in at_three.responses]) ≈ [1/3, 3]
+at_fold = only(steady_state_simo_responses(fold_slice, 0).responses)
+@assert only(at_fold.logx) == 0 && length(at_fold.path_ids) == 2
+
+# Their projected images overlap completely, so the allowed volume is counted once.
 box = ([-1.0], [1.0])
 for selected in ([first(cells)], cells)
     coverage = calc_R(fold_model; regimes=selected, box=box, method=:deterministic)

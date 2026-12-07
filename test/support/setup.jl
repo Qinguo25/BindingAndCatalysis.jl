@@ -71,6 +71,11 @@ function clique5_binding_model()
     return Bnc(; N=N, x_sym=x_sym, q_sym=q_sym, K_sym=K_sym)
 end
 
+function _scalar_flux_balance(stoichiometry, orders, rates; kwargs...)
+    return Bnc(; N=zeros(Int, 0, 1), L=ones(Int, 1, 1),
+        Γ=permutedims(stoichiometry), Π=reshape(orders, :, 1), F=rates, kwargs...)
+end
+
 # Exact toy supports retain real source identities while isolating parameter
 # geometry from the network's own dominance conditions.
 function _toy_regime_analysis(Cs, C0s; domain_C=zeros(0, size(first(Cs), 2)), domain_C0=Float64[])

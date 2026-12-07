@@ -48,6 +48,7 @@ and [lists example commands](getting_started.md#run-the-examples).
 | Task | Public entry points | Contract and example |
 | --- | --- | --- |
 | Enumerate binding input paths | `SIMOPaths`, `get_path`, `get_indices`, `is_feasible`, `get_conditional_slice_types` | [One common fixed-parameter slice, candidate versus generic paths](user_guide.md#15-simo-workflows); [bounded script](examples/binding_simo.jl) |
+| Trace a catalytic input and read or plot its responses | `steady_state_simo`, `steady_state_simo_responses`, `plot_steady_state_simo` | [Connected branches, input-monotone paths and folds](user_guide.md#catalytic-steady-state-simo); [runnable fold example](examples/steady_state_fluxes.jl) |
 | Inspect path responses | `get_RO_path`, `get_RO_paths`, `summary_RO_path`, `show_expression_path`, `show_condition_path` | [Several output species and singular direction markers](user_guide.md#15-simo-workflows) |
 | Represent variation geometry | `VariationSubspace`, `FiberChart`, `FiberProblem`, `AffineFiber`, `fiber_at`, `ambient_dimension`, `fiber_dimension`, `base_dimension` | [General linear geometry versus current enumeration](user_guide.md#20-fiber-geometry); [script](examples/fiber_geometry.jl) |
 | Read path geometry objects | `get_fiber_problem`, `get_slice_types`, `OrderedRegimePath`, `ConditionalSliceType` | [Path supports and fiber objects](user_guide.md#20-fiber-geometry) |

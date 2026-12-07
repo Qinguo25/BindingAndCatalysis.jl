@@ -5,6 +5,7 @@
 - 催化模型统一使用原始结合总量和通量。迁移时去掉 `qcat`。默认启用全部通量，`active_fluxes` 可按输入列号或名字选子集，`q_picked` 和 `x_picked` 仍用于标记矩阵行列。
 - 使用 `get_steady_state_regimes` 和 `steady_state_regime_graph` 查询物理稳态分区及其邻接。旧动态配对 ID 需在原参数点重新查询。`matching_steady_state_regimes(model; logwKk=z)` 返回覆盖该点的全部分区，`calc_R` 计算所选参数域的并集。
 - 轨迹使用 `simulate_catalysis_trajectory`，从原始物种 `x0` 或总量 `q0` 出发。固定参数下的有限根及局部 Jacobian 使用 `finite_steady_states`，强主导区域的稳定性使用 `regime_stability`。
+- `steady_state_simo` 沿一个 `w`、`K` 或 `k` 输入追踪稳态主导分支，在翻折处划分单调路径。`steady_state_simo_responses` 查询同一输入的多个响应，`plot_steady_state_simo` 可同时显示物种、通量和完整方程的稳态样本。
 
 ## 2026-03-26
 

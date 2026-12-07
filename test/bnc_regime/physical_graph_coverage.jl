@@ -1,10 +1,5 @@
 using Graphs: has_edge, ne, nv
 
-function _scalar_flux_balance(stoichiometry, orders, rates; kwargs...)
-    return Bnc(; N=zeros(Int, 0, 1), L=ones(Int, 1, 1),
-        Γ=permutedims(stoichiometry), Π=reshape(orders, :, 1), F=rates, kwargs...)
-end
-
 @testset "Physical walls distinguish a crossing, a fold, and a collapsed branch" begin
     # max(1,x^p)=k*x^q. The two native rays meet at x=k=1. In log(k)
     # they point in the same direction, opposite directions, or one is constant.
