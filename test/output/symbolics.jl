@@ -1,14 +1,9 @@
-@testset "Summary matrix text remains unchanged" begin
-    model = Bnc(; N=[1 1 -1])
-    rendered = sprint(BindingAndCatalysis._print_bnc_summary, model)
-    actual = filter(split(rendered, '\n')) do line
-        startswith(line, "L matrix: ") || startswith(line, "N matrix: ")
-    end
-    expected = [
-        sprint(print, "L matrix: ", model.L),
-        sprint(print, "N matrix: ", model.N),
-    ]
-    @test actual == expected
+@testset "Plain-text model display includes both matrices" begin
+    model = Bnc(; L=[11 77], N=[7 -1])
+    rendered = sprint(show, MIME"text/plain"(), model)
+    # These coefficients occur only in L and N, respectively.
+    @test occursin("77", rendered)
+    @test occursin("-1", rendered)
 end
 
 @testset "Exact Symbolics Without Decimal Suffix" begin

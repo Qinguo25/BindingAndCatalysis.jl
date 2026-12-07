@@ -1,53 +1,53 @@
 # Maintaining BindingAndCatalysis.jl
 
-The primary agent leads maintenance. At the start of a task, inspect the
-working diff and identify which public behavior or mathematical result is at
-stake. Preserve work already in progress. Use the role names below when
-delegating, with one owner for each file being edited. Reuse the same agents
-during the task and bring in the roles whose decisions the change needs.
+Inspect the working diff before editing. Preserve uncommitted work; use a
+separate checkout to verify a different revision. One maintainer owns the
+change from implementation through verification.
+
+## Review and testing
+
+- Start with the affected public call and run its existing tests on the
+  workstation. From the repository root, for example:
+
+  ```sh
+  julia --project=. -t 2 -e 'include("test/support/setup.jl"); include("test/bnc_regime/catalysis_updates.jl")'
+  ```
+
+  Run the relevant example when its documented API changes. Add a regression
+  case when existing examples and tests would miss the failure.
+- For changes to a solver, mathematical convention, cache, or public API,
+  ask an independent reviewer to check the integrated diff and its numerical
+  evidence. Check callers, coordinate order, singular cases and exact versus
+  floating-point behavior where relevant. Record the migration for a breaking
+  API change.
+- Use the [architecture reference](Architecture.md) for implemented module
+  boundaries and the [fiber/chamber design](docs/fiber_chamber_design.md) for
+  its geometric contract and planned work. Update the affected description
+  when its contract changes.
+- Use the full suite on the integration candidate. GitHub covers the supported
+  Julia versions and single- and multithreaded execution. To reproduce locally,
+  run `julia --project=. -t 2 -e 'using Pkg; Pkg.test()'`. Report which
+  checks ran and any unverified result.
+
+## Roles
+
+Bring in a role when the task needs its expertise:
 
 | Role | Responsibility |
 | --- | --- |
-| `documentation` | Own the README, guides and examples. Decide which material belongs in the public repository and check that examples use the supported API. |
-| `architecture` | Own module boundaries and the implemented architecture in [Architecture.md](Architecture.md). Trace callers, dispatch, exports and caches before changing ownership or removing obsolete logic. Revisit the design when implementation or test results challenge an assumption. |
-| `code_review` | Independently review the actual diff. For each addition, identify the behavior it serves, look for existing code that already provides it, and judge whether a smaller change preserves the contract. Return actionable findings with a file, symbol and observable consequence. |
-| `test_release` | Maintain regression cases, CI, compatibility and package versions. Select existing tests first and add a case when a specific failure would escape them. Report the commands run, Julia version, thread count when relevant, and any unverified behavior. |
-| `implementation` | Spawn workers as needed for an agreed change. Give each a bounded outcome, files it owns and a way to verify it. Workers report the diff and evidence to the lead. |
+| `implementation` | Implement the supported behavior and run its focused tests. Split independent work by file ownership when useful. |
+| `architecture` | Check module boundaries, dispatch, caches and obsolete paths. |
+| `code_review` | Review the integrated diff for correctness, duplication and a simpler implementation. |
+| `documentation` | Keep public workflows runnable and check provenance before publishing material. |
+| `test_release` | Maintain regression cases and version compatibility; coordinate verification for an integration or release candidate. |
 
-## Taking a change through review
+## Publishing
 
-1. For changes to the public API, solver routing, cache behavior, mathematical
-   conventions or source layout, involve `architecture` before editing. Follow
-   the [repository conventions](.github/copilot-instructions.md). The architect
-   and implementer update the canonical architecture description in the same
-   change. Check a proposed removal against supported calls, compatibility
-   wrappers, examples and tests. Record a migration path for a breaking change.
-2. Delegate independent implementation work in parallel. Bring an unexpected
-   dependency or failed invariant back to the architect while the change is
-   still in progress. The lead resolves overlaps and integrates the result.
-3. Have `code_review` examine the integrated code independently of its author.
-   For regime calculations, check affected cases such as exact determinant
-   sign, singular transitions and coordinate order. When two implementations
-   look alike, compare their contracts, including exact and floating-point
-   behavior, before consolidating. The author addresses findings and the
-   reviewer checks the fixes.
-4. Have `test_release` verify the affected entry points. Run focused tests and,
-   for architecture or solver changes, the full suite from the repository root
-   with `julia --project=. -e 'using Pkg; Pkg.test()'`. The lead reports the
-   result and any remaining limitations.
+Public documentation covers supported behavior, reproducible examples,
+compatibility and design decisions for contributors. Before publishing a
+notebook, check its inputs, outputs and metadata for private data, credentials
+or unpublished work; ask its owner when publication rights are unclear.
 
-## Public documentation and releases
-
-Publishable material includes supported API behavior, reproducible examples
-with shareable inputs, compatibility notes, and design decisions intended for
-contributors. Label planned behavior explicitly. Keep unpublished research,
-private collaborator material, identifying data and credentials outside the
-repository. Check notebook outputs and metadata as well as the source. When
-the publication status is unclear, the documentation owner asks the material's
-owner about the specific item and continues with the public material.
-
-For a release, `test_release` compares the candidate with the previous tag,
-explains the proposed version in terms of user-visible compatibility, and
-aligns [Project.toml](Project.toml), [changelog.md](changelog.md) and the
-intended tag. The lead coordinates tagging, registration or external
-publication when authorized by the repository owner.
+At release time, compare the candidate with the previous tag and align
+[Project.toml](Project.toml), [changelog.md](changelog.md) and the intended tag.
+Obtain the repository owner's authorization to tag, register or publish.

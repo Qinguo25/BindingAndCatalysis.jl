@@ -203,11 +203,17 @@ function analyze_regimes(
     object isa SteadyStateCatalysis && object !== model.catalysis &&
         throw(ArgumentError("The physical catalysis definition is stale."))
     source_revision = getfield(model, :_definition_revision)
+    resolved = _analysis_coordinates(object, constraints, coordinates, regimes, catalog)
+    return _analyze_regimes(object, constraints, coordinates, regimes, resolved, source_revision)
+end
+
+function _analyze_regimes(object, constraints::Union{Nothing,ParameterConstraints},
+    coordinates, regimes, resolved, source_revision)
+    model = get_binding_network(object)
     coordinate_object = coordinates isa ParameterCoordinates ? coordinates : nothing
     isnothing(coordinate_object) || coordinate_object.model === model || throw(ArgumentError(
         "Parameter coordinates belong to a different model.",
     ))
-    resolved = _analysis_coordinates(object, constraints, coordinates, regimes, catalog)
     owned = if isnothing(constraints)
         _copy_parameter_constraints(parameter_constraints(
             isnothing(coordinate_object) ? parameter_coordinates(model; coordinates=resolved) : coordinate_object,

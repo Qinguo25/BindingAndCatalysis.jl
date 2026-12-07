@@ -1,48 +1,33 @@
 name: CI
 on:
   push:
-    branches:
-      - main
-      - steady-state-flux-regimes
-    tags: ['*']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 concurrency:
-  # Skip intermediate builds: always.
-  # Cancel intermediate builds: only if it is a pull request build.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+  cancel-in-progress: true
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
-    env:
-      JULIA_NUM_THREADS: ${{ matrix.version == '1.13' && '2' || '1' }}
-    runs-on: ${{ matrix.os }}
+    name: Julia ${{ matrix.version }} - ubuntu-latest - x64
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
-      actions: write
+    permissions:
+      actions: write # Allow julia-actions/cache to remove its obsolete caches.
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - '1.12'
-          - '1.13'
-        os:
-          - ubuntu-latest
-        arch:
-          - x64
+        version: ['1.12', '1.13']
+    env:
+      JULIA_NUM_THREADS: ${{ matrix.version == '1.13' && '2' || '1' }}
+      BNC_TEST_STEADY_STATE_EXAMPLE: ${{ matrix.version == '1.13' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v2
         with:
           version: ${{ matrix.version }}
-          arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v2
-      - uses: julia-actions/julia-buildpkg@v1
-      - name: Resolve Julia dependencies
-        run: julia --project=. -e 'using Pkg; Pkg.resolve()'
-      - name: Run the catalytic steady-state example
-        if: matrix.version == '1.13'
-        run: julia --project=. docs/examples/steady_state_fluxes.jl
       - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: 'false'

@@ -28,17 +28,14 @@ For $S+E\rightleftharpoons C$, the row `[1 1 -1]` defines $K=SE/C$.
 Reversing that row defines its reciprocal. The sign convention therefore
 determines whether a named constant is a dissociation or association constant.
 
-```julia
-using BindingAndCatalysis
+Run the [binding example](examples/binding_equilibrium.jl) once at the Julia
+prompt from the repository root. The following sections use its `model`,
+`logqK`, `logx` and `regime`:
 
-model = Bnc(
-    N=[1 1 -1], L=[1 0 1; 0 1 1],
-    x_sym=[:S, :E, :C], q_sym=[:qS, :qE], K_sym=[:K],
-)
+```julia
+include("docs/examples/binding_equilibrium.jl")
 show_conservation(model) # qS = S+C; qE = E+C
-show_equilibrium(model) # K = S*E/C
-x_symbol(model)         # [:S,:E,:C]
-qK_symbol(model)        # [:qS,:qE,:K]
+show_equilibrium(model)  # K = S*E/C
 ```
 
 If `L` is omitted, the package derives a conservation basis from `N`; assigning
@@ -70,20 +67,11 @@ logarithms; `:linear` means positive physical values. The default for `qK2x`
 and `x2qK` is `:linear` for both. A log value `0` represents a physical value
 `1`, not an absent species.
 
-```julia
-using LinearAlgebra
-logqK = [0.0, -1.0, -1.0] # qS=1, qE=0.1, K=0.1
-logx = qK2x(model, logqK; input=:log, output=:log)
-exp10.(logx)
-# approximately [0.909902, 0.00990195, 0.0900980], in [S,E,C] order
-
-residual = qK2x_residual(model, logx, logqK; input=:log)
-norm(residual, Inf) # about 3e-9 in the checked run
-x2qK(model, logx; input=:log, output=:log) # recovers logqK
-
-J = logder_x_qK(model; x=logx, input=:log)
-size(J) # (3,3): species rows [S,E,C], parameter columns [qS,qE,K]
-```
+With `[qS,qE,K]=[1,0.1,0.1]`, `qK2x(model, logqK; input=:log, output=:log)`
+gives concentrations near `[0.909902,0.00990195,0.0900980]` after exponentiation,
+in `[S,E,C]` order. The script checks both the quadratic solution and the
+full residual (`norm(residual, Inf) < 1e-8`). The finite logarithmic
+derivative `J = logder_x_qK(model; x=logx, input=:log)` is `3 × 3`.
 
 The finite derivative is $J_{ij}=\partial\log x_i/\partial\log(qK)_j$.
 For the response to $qS$ at fixed $qE,K$, use `J[:,locate_sym_qK(model,:qS)]`.
@@ -102,16 +90,10 @@ for tolerances and alternative methods.
 A binding regime selects one dominant contribution in each total.
 Its affine map is an approximation in logarithmic coordinates:
 
-```julia
-id = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
-regime = get_binding_regime(model, id)
-is_singular(regime) # false at this example point
-H, H0 = get_affine_qK2x(regime)
-size(H), size(H0)   # ((3,3),(3,))
-predicted_logx = H*logqK + H0
-exp10.(predicted_logx) # approximately [1,0.01,0.1]
-dominance_labels(regime).q
-```
+For the same point, the example selects a regular regime, computes
+`H, H0 = get_affine_qK2x(regime)` and evaluates `exp10.(H*logqK + H0)`,
+giving `[1,0.01,0.1]`. Inspect its selected terms with
+`dominance_labels(regime).q`.
 
 `H` rows follow `x_symbol(model)` and columns follow `qK_symbol(model)`.
 `H0` contains coefficient offsets. The finite solution above and this regime

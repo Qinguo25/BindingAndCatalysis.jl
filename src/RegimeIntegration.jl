@@ -468,7 +468,9 @@ Its `maxevals` (default 10_000_000), `max_cells` (10_000), `abstol` (1e-4), and
 function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, Function}=nothing,
                 catalog=:auto, kwargs...)
     _check_analysis_current(analysis)
-    _analysis_coordinates(analysis.model, analysis.constraints, :auto, regimes, catalog)
+    if catalog !== :auto || regimes !== :all
+        _analysis_coordinates(analysis.model, analysis.constraints, :auto, regimes, catalog)
+    end
     ids = _analysis_selected_ids(analysis, regimes; filter)
     constraints = getfield(analysis, :constraints)
     symbols = constraints.parameter_coordinates.reduced_symbols
@@ -490,46 +492,39 @@ function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, F
     return result
 end
 
-"""
-    calc_R(model::Bnc; catalog=:auto, coordinates=:auto, regimes=nothing, kwargs...)
-
-Measure the selected binding or physical steady-state parameter regions.
-A catalytic model defaults to the steady-state catalog. Use `coordinates=:qK`
-or `catalog=:binding` to select binding IDs. Regime objects identify their own
-catalog. An overlap contributes once to the union.
-"""
-function calc_R(model::Bnc; constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
-    chart = _analysis_coordinates(model, constraints, coordinates, regimes, catalog)
-    if chart === :wKk
-        return calc_R(_steady_catalysis(model); constraints, coordinates, regimes, kwargs...)
-    end
-    return calc_R(analyze_regimes(model; constraints, coordinates, regimes, catalog=:binding); kwargs...)
-end
-
 function calc_R(regime::BindRegime; constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
     return calc_R(analyze_regimes(regime; constraints, coordinates, regimes, catalog); kwargs...)
 end
 
 """
+    calc_R(model::Bnc; catalog=:auto, coordinates=:auto, regimes=nothing, kwargs...)
     calc_R(catalysis::SteadyStateCatalysis; regimes=:all, constraints=nothing, box=nothing, ...)
     calc_R(regime::SteadyStateRegime; ...)
     calc_R(regimes::AbstractVector{SteadyStateRegime}; ...)
 
-Measure the union of the selected physical regimes' closed projections in
-`wKk`. The denominator is the externally allowed parameter region. A finite
-log-coordinate `box` gives uniform log-volume, and the default without a box
-uses recession-cone angles. Overlapping projections count once in `result.R`.
+Measure the union of the selected binding or physical steady-state parameter regions.
+A catalytic model defaults to the steady-state catalog. Select binding IDs with
+`coordinates=:qK` or `catalog=:binding`. Regime objects identify their own catalog.
 
+Physical regimes use their closed projections in `wKk`. The denominator is the
+externally allowed parameter region. A finite log-coordinate `box` gives uniform
+log-volume, and the default without a box uses recession-cone angles. Overlapping
+projections count once in `result.R`.
 """
-function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
+function calc_R(object::Union{Bnc,SteadyStateCatalysis}; regimes=nothing, constraints=nothing,
     coordinates=:auto, filter::Union{Nothing,Function}=nothing, catalog=:auto, kwargs...)
-    cn.bn.catalysis === cn || throw(ArgumentError("This physical catalysis definition is stale."))
-    _analysis_coordinates(cn, constraints, coordinates, regimes, catalog)
+    model = get_binding_network(object)
+    source_revision = getfield(model, :_definition_revision)
+    chart = _analysis_coordinates(object, constraints, coordinates, regimes, catalog)
+    if chart === :qK
+        analysis = _analyze_regimes(model, constraints, coordinates, regimes, chart, source_revision)
+        return calc_R(analysis; filter, kwargs...)
+    end
+    cn = object isa SteadyStateCatalysis ? object : _steady_catalysis(model)
+    model.catalysis === cn || throw(ArgumentError("This physical catalysis definition is stale."))
     if coordinates isa ParameterCoordinates
         isnothing(constraints) || throw(ArgumentError("Pass either parameter coordinates or constraints."))
         constraints = parameter_constraints(coordinates)
-    elseif !(coordinates in (:auto, :wKk))
-        throw(ArgumentError("Physical steady-state coverage uses :wKk coordinates."))
     end
     isnothing(constraints) && (constraints = parameter_constraints(cn; coordinates=:wKk))
     axes = constraints.parameter_coordinates

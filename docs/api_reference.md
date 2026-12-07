@@ -1,9 +1,8 @@
 # Public API Navigation
 
-Use this page to find a maintained public function family. It is a task index,
-not a claim that every exported name has been exhaustively validated. Read
-[Getting started](getting_started.md) for model equations and complete scripts,
-then follow the linked guide sections for argument and result contracts.
+Use this index to choose a public function, read its contract and run its
+example. [Getting started](getting_started.md) introduces the model equations
+and [lists example commands](getting_started.md#run-the-examples).
 
 ## Numerical states and model construction
 
@@ -15,7 +14,7 @@ then follow the linked guide sections for argument and result contracts.
 | Solve or check finite binding | `qK2x`, `x2qK`, `qK2x_residual`, `solve_logx_checked` | [Coordinate modes and full residual](user_guide.md#4-converting-between-x-and-qk); [runnable example](examples/binding_equilibrium.jl) |
 | Finite logarithmic derivatives | `logder_x_qK`, `logder_qK_x`, `∂logx_∂logqK`, `∂logqK_∂logx` | Point-dependent Jacobians, species/parameter row and column order. [Derivative recipe](user_guide.md#finite-reaction-orders) |
 | Continue a changing binding parameter vector | `x_traj_with_qK_change` | Parameter homotopy from `startqK` to `endqK`, not physical time dynamics. [Continuation recipe](user_guide.md#finite-reaction-orders) |
-| Find isolated positive steady states at fixed parameters | `finite_steady_states` | [Inputs, per-root stability and numerical path status](getting_started.md#find-isolated-positive-steady-states) |
+| Find isolated positive steady states at fixed parameters | `finite_steady_states` | [Inputs, per-root stability and numerical path status](getting_started.md#find-isolated-positive-steady-states), [three-root script](examples/steady_state_fluxes.jl) |
 | Integrate catalytic dynamics | `simulate_catalysis_trajectory` | [Physical initial states and steps](user_guide.md#13-physical-catalytic-trajectories); [finite root and trajectory script](examples/catalysis_steady_state.jl) |
 
 ## Regimes, formulas, and graphs
@@ -23,7 +22,7 @@ then follow the linked guide sections for argument and result contracts.
 | Task | Public entry points | Contract and example |
 | --- | --- | --- |
 | Binding catalog | `get_binding_regimes`, `get_binding_indices`, `get_binding_perms`, `get_binding_regime`, `find_all_regimes!` | [Objects versus catalog IDs versus permutations](user_guide.md#5-binding-regimes) |
-| Physical steady-state catalog | `get_steady_state_regimes`, `get_steady_state_regime`, `matching_steady_state_regimes`, `bnc_regime_diagnostics` | [Conserved-total and flux dominance](user_guide.md#steady-state-flux-selection) |
+| Physical steady-state catalog | `get_steady_state_regimes`, `get_steady_state_regime`, `matching_steady_state_regimes`, `bnc_regime_diagnostics` | [Conserved-total and flux dominance](user_guide.md#steady-state-flux-selection), [reversible chain and fold](examples/steady_state_fluxes.jl) |
 | Physical steady-state adjacency and parameter coverage | `steady_state_regime_graph`, `steady_state_wall_image`, `calc_R` | [Source facets and the fraction covered by selected cells](user_guide.md#shared-facets-and-parameter-coverage) |
 | Filter source regimes | `filter_regimes`, `filter_regimes_mask`, `filter_regimes_with_mask`, `get_nullity`, `is_singular`, `is_asymptotic` | [Binding filters](user_guide.md#5-binding-regimes), [Physical steady-state cells](user_guide.md#10-physical-steady-state-regimes) |
 | Assign a representative | `assign_regime_x_index`, `assign_regime_qK_index`, `assign_regime_x`, `assign_regime_qK`, `assign_bnc_regime_wKk` | [Return values, ties, and all-closure membership](user_guide.md#6-assigning-points-to-regimes) |

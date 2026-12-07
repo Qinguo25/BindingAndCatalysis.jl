@@ -62,7 +62,7 @@ modify its own matrix.
 
 ## 1. Core model and regime catalogs
 
-Definitions are in [`BindingAndCatalysis.jl`](../src/BindingAndCatalysis.jl).
+The [model definition](../src/BindingAndCatalysis.jl) and [physical catalytic definition](../src/steady_state_catalysis.jl) own the catalogs below.
 
 ### `Bnc{T}` — mutable model and model-level caches
 
@@ -108,18 +108,12 @@ real workload.
 
 ### Physical catalysis and steady-state cells
 
-Catalytic data are attached to the binding model and retain the original
-binding-total order. The active columns of `Γ` and corresponding rows of
-`Π` define the physical rate law. The conserved totals `w` depend on these
-active changes. Flux winners in each `SteadyStateRegime` refer to original
-input columns, including when only a subset is active. The numerical rate
-and flux orders follow `k_symbol(model)` and `v_symbol(model)`.
-
-`get_steady_state_regimes(model)` returns cells whose `w_perm`, `flux_pos`,
-and `flux_neg` record the winning terms. Each cell retains its source
-network and conditions. Its source facets determine adjacency and its
-parameter image determines coverage. See the
-[graph and projection guide](user_guide.md#shared-facets-and-parameter-coverage).
+The model owns the physical catalytic definition and catalog. Its rate and
+flux arrays follow `k_symbol(model)` and `v_symbol(model)`. Flux winners
+retain their original input column numbers after a subset is selected.
+Each cell keeps its parent model, source conditions, and winners in
+`w_perm`, `flux_pos` and `flux_neg`. See the [defining equations](../Architecture.md#catalysis-and-steady-state-dominance)
+and the [graph and projection guide](user_guide.md#shared-facets-and-parameter-coverage).
 
 ### `IntegrationHelper` — mutable model-level numerical template
 

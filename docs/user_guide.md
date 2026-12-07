@@ -1,119 +1,29 @@
 # BindingAndCatalysis.jl User Guide
 
-This guide is for users who want to build binding/catalysis models, solve
-concentrations, enumerate regimes, inspect regime formulas, and run numerical
-workflows.  It emphasizes the public API that should be used in scripts,
-notebooks, and downstream projects. The [README](../README.md) is the entry
-point; [Architecture.md](../Architecture.md) documents implementation and cache
-contracts, and the [data-structure inventory](data_structures.md) is intended
-for maintainers.
-
-For a first complete script, use [Getting started](getting_started.md). It
-defines matrix signs, physical totals, finite versus approximate solutions,
-and expected outputs without requiring implementation knowledge. Use the
-[public API navigation](api_reference.md) to find a function family.
-
-The main workflows are:
-
-| Task | Entry point | Scope |
-| --- | --- | --- |
-| Binding equilibrium | `qK2x`, Section 4 | Finite positive equilibrium solve |
-| Binding and physical steady-state catalogs | `get_binding_regimes`, `get_steady_state_regimes`, Sections 5–10 | Dominance approximations and certificates |
-| Extra parameter constraints | `parameter_constraints`, Section 12 | Affine equalities and closed halfspaces in log coordinates |
-| Reusable constrained measures | `analyze_regimes`, `calc_R`, Section 19 | Owned geometry and union/per-region fractions |
-| One-input path types | `SIMOPaths`, Section 15 | Binding `qK` candidates and common-slice conditions |
-| Finite catalytic dynamics | `simulate_catalysis_trajectory`, Section 13 | Numerical trajectories with solver diagnostics |
-
-Jump to [model/coordinate conventions](#3-coordinate-and-symbol-order),
-[finite solving and derivatives](#4-converting-between-x-and-qk),
-[assignment and all closures](#6-assigning-points-to-regimes),
-[catalytic matrix definitions](#9-adding-catalysis),
-[steady-state matching](#10-physical-steady-state-regimes),
-[migration](#11-migrating-catalytic-models),
-[constraints](#12-parameter-constraints-and-coverage),
-[dynamics and finite roots](#13-physical-catalytic-trajectories),
-[SIMO](#15-simo-workflows), [troubleshooting](#17-common-issues),
-[constrained measures](#19-dominance-labels-and-constrained-analysis), or
-[fiber geometry](#20-fiber-geometry).
+Use the [API task index](api_reference.md) to find a function by the question
+you want to answer. The [architecture reference](../Architecture.md) covers
+implementation and cache behavior.
 
 ## 1. Quick Start
 
-For numerical work:
-
-```julia
-using BindingAndCatalysis
-```
-
-Start Julia with `julia --project=.` from the repository root after running
-`Pkg.instantiate()` in that project. For a separate analysis environment or
-the optional plotting environment, follow the [installation instructions](../README.md#installation).
-Use Julia 1.12 or a later 1.x release. The numerical documentation examples
-were checked with Julia 1.13.2.
-
-For plotting, load a Makie backend and `GraphMakie` before loading the package:
-
-```julia
-using CairoMakie, GraphMakie, ImageFiltering
-using BindingAndCatalysis
-```
-
-Most examples in this guide use log10 coordinates.  In new code, prefer the
-explicit coordinate keywords:
-
-```julia
-input = :log      # input vector is already log10-scaled
-output = :log     # return log10-scaled output
-```
+Follow the [installation instructions](../README.md#installation). Most
+examples below use `input=:log` and `output=:log` for base-10 coordinates.
+For visualization, see the [plotting environment](../README.md#plotting).
 
 ## 2. Minimal Binding Workflow
 
-Build a binding model from a reaction matrix `N`:
+From the repository root, load the [binding equilibrium example](examples/binding_equilibrium.jl)
+to define the variables used below:
 
 ```julia
-model = Bnc(
-    N = [1 1 -1],
-    L = [1 0 1; 0 1 1],
-    x_sym = [:S, :E, :C],
-    q_sym = [:qS, :qE],
-    K_sym = [:K],
-)
-```
-
-Inspect the model:
-
-```julia
-summary(model)
-show_conservation(model)
-show_equilibrium(model)
-```
-
-Solve `qK -> x`, assign the point to a regime, and inspect the local formula:
-
-```julia
-logqK = [0.0, -1.0, -1.0] # [qS,qE,K]=[1,0.1,0.1]
-
-logx = qK2x(model, logqK; input=:log, output=:log)
-idx = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
-rgm = get_binding_regime(model, idx)
-
-rgm
+include("docs/examples/binding_equilibrium.jl")
+idx, rgm = id, regime
 show_condition_qK(rgm)
 show_expression_x(rgm)
 ```
 
-The finite solution in species order `[S,E,C]` is approximately
-`[0.909902,0.00990195,0.0900980]`. This example selects a regular regime;
-the corresponding dominance prediction is `[1,0.01,0.1]`. The
-[complete script](examples/binding_equilibrium.jl) verifies it independently
-using the quadratic binding equation and the full numerical residual.
-
-This is the basic workflow to remember:
-
-1. build `Bnc`,
-2. solve `qK2x`,
-3. assign a binding regime,
-4. fetch the regime object,
-5. inspect its condition and affine map.
+[Getting started](getting_started.md) explains how its finite solution and its
+dominance approximation arise from the same input.
 
 ## 3. Coordinate and Symbol Order
 
@@ -1359,31 +1269,10 @@ boundary memberships are part of the result.
 
 ## 18. Complete Small Example
 
-```julia
-using CairoMakie, GraphMakie, ImageFiltering
-using BindingAndCatalysis
-
-model = Bnc(
-    N = [1 1 -1],
-    L = [1 0 1; 0 1 1],
-    x_sym = [:S, :E, :C],
-    q_sym = [:qS, :qE],
-    K_sym = [:K],
-)
-
-logqK = [0.0, -1.0, -1.0]
-logx = qK2x(model, logqK; input=:log, output=:log)
-
-idx = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
-rgm = get_binding_regime(model, idx)
-
-rgm
-show_condition_qK(rgm)
-show_expression_x(rgm)
-
-grh = get_regimes_graph!(model)
-draw_graph(grh; chart=:qK)
-```
+The [binding equilibrium script](examples/binding_equilibrium.jl) checks the
+finite solution and local regime formula. To view their setting in the
+full graph, use the [plotting instructions](../README.md#plotting) and
+[visualization script](examples/visualization.jl).
 
 ## 19. Dominance Labels and Constrained Analysis
 

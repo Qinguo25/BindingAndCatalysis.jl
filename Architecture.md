@@ -1,13 +1,10 @@
 # BindingAndCatalysis.jl Architecture
 
-This document describes the current architecture of `BindingAndCatalysis.jl`.
-It is the canonical maintainer-facing architecture reference for the package.
-Every architecture-changing commit must update this file in the same commit;
-future designs belong in `docs/` until their code is actually present.
-
-The [data-structure inventory](docs/data_structures.md) records type dimensions,
-ownership, and optimization opportunities. The [user guide](docs/user_guide.md)
-describes the supported public workflows.
+This document describes the implemented model, mathematical contracts, and
+module boundaries. The [data-structure inventory](docs/data_structures.md)
+records fields, dimensions and memory use. The [user guide](docs/user_guide.md)
+describes supported workflows; the [fiber/chamber design](docs/fiber_chamber_design.md)
+also covers proposed extensions.
 
 ## Model and catalogs
 
@@ -35,22 +32,9 @@ the full equations and dominance conditions even when a species map is singular.
 
 ### `BindRegime`
 
-`BindRegime` represents a binding dominance regime.
-
-Key fields:
-
-- `perm`: dominant species for each conservation-total row.
-- `idx`: index in the binding-regime collection.
-- `is_asymptotic`: whether the regime is asymptotic.
-- `P, P0`: dominance affine approximation from `log x` to `log q`.
-- `M, M0`: affine map from `log x` to `log(q,K)`.
-- `C_x, C0_x`: x-space dominance conditions.
-- `H, H0`: affine map from `log(q,K)` to `log x` for regular regimes, or
-  directional/fallback data for singular regimes.
-- `C_qK, C0_qK`: qK-space conditions.
-- `nullity`: regular, singular, or higher-codimension status.
-- `volume`: legacy optional `Volume` storage; current measures use
-  `calc_R` and analysis-owned caches.
+A binding cell stores a winner per total, the native dominance inequalities
+and their image in `qK`. Its nullity determines whether a parameter point has
+a unique affine species prediction. See the [field and storage tables](docs/data_structures.md#1-core-model-and-regime-catalogs).
 
 ## Mathematical Layers
 
@@ -730,12 +714,6 @@ extensions and numerical backends are indexed in the user-facing documentation.
 
 ## Development Notes
 
-- Formatter configuration lives in `.JuliaFormatter.toml`; the formatter
-  environment is under `scripts/format`.
-- Tests are split by subsystem under `test/`.
-- Volume tests use smaller Monte Carlo batches for speed; heavy exploratory
-  checks should be behind explicit environment switches.
-- Visualization requires optional dependencies and is not loaded by plain
-  `using BindingAndCatalysis`.
-- `noback/` contains working notes and architecture feedback. Most of the folder
-  is ignored unless files are explicitly tracked or force-added.
+See [maintenance and testing](AGENTS.md) for local and integration checks. The
+optional formatter environment is in `scripts/format`. Volume tests use small
+Monte Carlo batches; exploratory checks can be run separately.

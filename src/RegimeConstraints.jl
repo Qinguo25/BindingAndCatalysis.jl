@@ -553,11 +553,7 @@ end
 function _parameter_offset(F0, n::Int)
     isnothing(F0) && return zeros(Float64, n)
     F0 isa AbstractArray || throw(ArgumentError("F0 must be a vector of log-coordinate offsets."))
-    offset = Float64.(vec(F0))
-    length(offset) == n ||
-        throw(ArgumentError("F0 length must match the number of original parameter symbols."))
-    all(isfinite, offset) || throw(ArgumentError("F0 must contain only finite values."))
-    return offset
+    return Float64.(vec(F0))
 end
 
 function _parameter_coordinates_from_matrix(
@@ -569,21 +565,11 @@ function _parameter_coordinates_from_matrix(
     reduced_symbols=nothing,
 )
     F_mat = Matrix{Float64}(F)
-    size(F_mat, 1) == length(symbols) || throw(
-        ArgumentError(
-            "F must have $(length(symbols)) rows for coordinate_system $(repr(coordinate_system)), got $(size(F_mat, 1)).",
-        ),
-    )
-
-    F0_vec = _parameter_offset(F0, length(symbols))
-
     resolved_reduced_symbols = if isnothing(reduced_symbols)
         [Symbol(:theta_, i) for i in 1:size(F_mat, 2)]
     else
         _constraint_symbol.(collect(reduced_symbols))
     end
-    length(resolved_reduced_symbols) == size(F_mat, 2) ||
-        throw(ArgumentError("reduced_symbols length must match the number of F columns."))
 
     return ParameterCoordinates(
         model,
@@ -591,7 +577,7 @@ function _parameter_coordinates_from_matrix(
         collect(symbols),
         resolved_reduced_symbols,
         F_mat,
-        F0_vec,
+        _parameter_offset(F0, length(symbols)),
         :provided,
         String[],
     )

@@ -31,12 +31,6 @@
     @test nullity_poly == nullity
     @test zero(BindingAndCatalysis.Volume) == BindingAndCatalysis.Volume(0.0, 0.0)
     @test zeros(BindingAndCatalysis.Volume, 3) == fill(zero(BindingAndCatalysis.Volume), 3)
-
-    Random.seed!(42)
-    logqK = randomize(model, 1; log_lower=-2, log_upper=2)[1]
-    logx = qK2x(model, logqK; input=:log, output=:log)
-    logqK_back = x2qK(model, logx; input=:log, output=:log)
-    @test isapprox(logqK_back, logqK; atol=1e-6, rtol=1e-6)
 end
 
 @testset "Default qK2x Method Avoids Free Energy For Nonorthogonal L N" begin

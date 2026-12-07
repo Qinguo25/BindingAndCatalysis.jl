@@ -8,23 +8,8 @@ the conserved totals `w` and active flux balances. Trajectories can start from p
 species or original binding totals. All catalytic fluxes are active by default.
 Pass `active_fluxes` with original flux names or column numbers to study a subset.
 
-Start with the [first script](#first-script), then choose a workflow:
-
-| Goal | Documentation | Runnable example |
-| --- | --- | --- |
-| Define a new network and solve its binding equilibrium | [Model conventions and first steps](docs/getting_started.md) | [Binding equilibrium](docs/examples/binding_equilibrium.jl) |
-| Inspect regimes, conditions, affine maps, and graphs | [User guide, Sections 5–10](docs/user_guide.md#5-binding-regimes) | [Binding equilibrium](docs/examples/binding_equilibrium.jl) |
-| Scan one binding input and inspect several output species | [SIMO workflow](docs/user_guide.md#15-simo-workflows) | [Binding SIMO](docs/examples/binding_simo.jl) |
-| Find all steady-state regimes covering a parameter point | [Flux selection](docs/user_guide.md#steady-state-flux-selection) and [overlapping branches](docs/user_guide.md#shared-facets-and-parameter-coverage) | [Reversible chain and fold](docs/examples/steady_state_fluxes.jl) |
-| Find isolated positive steady states at fixed totals and rates | [Finite steady-state solver](docs/getting_started.md#find-isolated-positive-steady-states) | [Three positive roots](docs/examples/steady_state_fluxes.jl) |
-| Add catalysis; verify a finite steady state and a trajectory | [Catalytic model recipe](docs/getting_started.md#adding-catalysis) | [Catalysis and finite steady state](docs/examples/catalysis_steady_state.jl) |
-| Restrict parameters and measure a selected regime union | [Constraints](docs/user_guide.md#12-parameter-constraints-and-coverage), [measure semantics](docs/user_guide.md#19-dominance-labels-and-constrained-analysis) | [Finite constrained measure](docs/examples/constrained_measure.jl) |
-| Define a general variation subspace or affine fiber | [Fiber geometry and supported enumeration](docs/user_guide.md#20-fiber-geometry) | [Fiber geometry](docs/examples/fiber_geometry.jl) |
-| Find a public function family | [API navigation](docs/api_reference.md) | [All example commands](docs/getting_started.md#run-the-examples) |
-
-Finite numerical equilibria, dominance approximations, regime stability certificates,
-and trajectory endpoints answer different questions. The examples state which
-one they compute and check the relevant residuals or dimensions.
+Start with the [binding example](#first-script). The [API task index](docs/api_reference.md)
+links each workflow to its public functions, guide and runnable examples.
 
 ## Installation
 
@@ -34,7 +19,6 @@ For a cloned checkout, run these commands from its repository root:
 git clone https://github.com/Qinguo25/BindingAndCatalysis.jl.git
 cd BindingAndCatalysis.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=. --threads=1 docs/examples/binding_equilibrium.jl
 ```
 
 The minimum supported Julia version is 1.12. The numerical documentation
@@ -54,40 +38,19 @@ using BindingAndCatalysis
 
 ## First Script
 
-This example defines the physical totals explicitly. Species order is
-`[S,E,C]`; the rows of `L` define `qS=S+C` and `qE=E+C`. The package convention
-is `log10(K)=N*log10(x)`, so this `N` means `K=S*E/C`.
+Run the [binding equilibrium example](docs/examples/binding_equilibrium.jl) from
+the repository root:
 
-```julia
-using BindingAndCatalysis
-using LinearAlgebra
-
-model = Bnc(
-    N=[1 1 -1], L=[1 0 1; 0 1 1],
-    x_sym=[:S, :E, :C], q_sym=[:qS, :qE], K_sym=[:K],
-)
-
-logqK = [0.0, -1.0, -1.0] # log10([qS,qE,K]); values [1,0.1,0.1]
-logx = qK2x(model, logqK; input=:log, output=:log)
-exp10.(logx)               # approximately [0.909902, 0.00990195, 0.0900980]
-norm(qK2x_residual(model, logx, logqK; input=:log), Inf) # small (below 1e-8)
-
-id = assign_regime_qK_index(model, logqK; input=:log, asymptotic_only=false)
-regime = get_binding_regime(model, id)
-H, H0 = get_affine_qK2x(regime) # (3×3 matrix, length-3 offset)
-exp10.(H*logqK + H0)          # dominance approximation [1,0.01,0.1]
+```sh
+julia --project=. docs/examples/binding_equilibrium.jl
 ```
 
-`qK2x` defaults to `:free_energy` when `L*N'==0`, and to `:homotopy`
-otherwise. Omit `method` for ordinary pointwise solves. An explicit
-`:free_energy` request is redirected to `:homotopy` when that condition fails.
-Finite methods validate the full log-coordinate residual. `method=:regime`
-returns an approximation and has a separate contract.
-
-Symbols follow matrix row and column order; names alone do not define a total.
-When only `N` is supplied, the package constructs a conservation basis `L`.
-Supply `L` when totals have physical meanings, and inspect `q_symbol(model)`
-and `show_conservation(model)`, especially after attaching catalysis.
+It solves $S+E⇌C$ at $q_S=1$, $q_E=0.1$, $K=0.1$. In species order
+`[S,E,C]`, the finite solution is approximately `[0.909902,0.00990195,0.0900980]`;
+the dominant terms predict `[1,0.01,0.1]`. The script checks the quadratic
+binding equation and the numerical residual, then prints the selected terms.
+[Getting started](docs/getting_started.md) explains how to choose the rows of
+`L` and `N` for your own model.
 
 ## Plotting
 
@@ -110,8 +73,8 @@ display(fig)
 ```
 
 CairoMakie is suitable for static figures and headless export. GLMakie is an
-alternative backend for local interactive figures. Load a backend, GraphMakie,
-and ImageFiltering in the active plotting environment.
+alternative backend for local interactive figures; add it to your plotting
+environment if needed. Load a backend, GraphMakie, and ImageFiltering there.
 
 Choose the graph for the regime catalog you are using.
 

@@ -70,3 +70,28 @@ function clique5_binding_model()
     K_sym = [:K12, :K13, :K14, :K15, :K23, :K24, :K25, :K34, :K35, :K45]
     return Bnc(; N=N, x_sym=x_sym, q_sym=q_sym, K_sym=K_sym)
 end
+
+# Exact toy supports retain real source identities while isolating parameter
+# geometry from the network's own dominance conditions.
+function _toy_regime_analysis(Cs, C0s; domain_C=zeros(0, size(first(Cs), 2)), domain_C0=Float64[])
+    B = BindingAndCatalysis
+    model = minimal_model()
+    dimension = size(first(Cs), 2)
+    F = Matrix{Float64}(I, length(qK_symbol(model)), length(qK_symbol(model)))[:, 1:dimension]
+    coordinates = parameter_coordinates(model; coordinates=:qK, F,
+        reduced_symbols=[Symbol(:y, i) for i in 1:dimension])
+    constraints = parameter_constraints(coordinates; C=domain_C, C0=domain_C0)
+    sources = B.AbstractRegime[get_binding_regimes(model)[1:length(Cs)]...]
+    restricted = RestrictedRegime[]
+    for (source, C, C0) in zip(sources, Cs, C0s)
+        combined_C = vcat(C, domain_C)
+        combined_C0 = vcat(C0, domain_C0)
+        poly = get_polyhedron(combined_C, combined_C0)
+        rr = B._restriction_result(source, constraints,
+            combined_C, combined_C0, 0, poly, :ok;
+            strict_feasible=true, strict_asymptotic=true)
+        push!(restricted, B._with_analysis_version(rr, 1))
+    end
+    return RegimeAnalysis(model, sources, constraints, restricted,
+        getfield(model, :_definition_revision), UInt64(1), Dict{Any, Any}())
+end
