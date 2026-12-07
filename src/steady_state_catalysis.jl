@@ -31,7 +31,7 @@ function SteadyStateCatalysis(bn::Bnc, inputs, active_fluxes, new_w_names)
     all(>=(0), W) && all(vec(any(!iszero, W; dims=2))) || throw(ArgumentError(
         "Each conserved total w must admit a nonzero, nonnegative species row for logarithmic dominance.",
     ))
-    return SteadyStateCatalysis(bn, selected, affected, changes, Π[selected, :],
+    return SteadyStateCatalysis{typeof(bn)}(bn, selected, affected, changes, Π[selected, :],
         F[selected, rate_columns], F0[selected], B, W, vcat(names, bn.q_sym[untouched]),
         k_sym[rate_columns], v_sym[selected])
 end
