@@ -127,7 +127,7 @@ end
         caught
     end
     @test error isa ArgumentError
-    @test occursin("projected parameter space", sprint(showerror, error))
+    @test occursin("calc_R(paths)", sprint(showerror, error))
     @test_throws ArgumentError analyze_regimes(parameter_coordinates(model))
     binding = first(get_binding_regimes(model))
     one_binding = analyze_regimes(binding)
