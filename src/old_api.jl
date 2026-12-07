@@ -4,17 +4,13 @@ export ParameterChart, parameter_chart, calc_volume, get_volume, get_volumes, R_
 export is_stable
 
 """
-    is_stable(args...; kwargs...)
+    is_stable(rgm::BindRegime)
 
-Deprecated alias for `is_dstable`. The result is a D-stability certificate;
-`false` does not establish instability throughout a regime.
+Deprecated binding-regime alias for `is_dstable(rgm)`.
 """
-function is_stable(args...; kwargs...)
-    Base.depwarn(
-        "`is_stable` is deprecated; use `is_dstable` for the D-stability certificate. A false result does not imply instability throughout the regime.",
-        :is_stable,
-    )
-    return is_dstable(args...; kwargs...)
+function is_stable(rgm::BindRegime)
+    Base.depwarn("Use is_dstable(rgm) for a binding regime.", :is_stable)
+    return is_dstable(rgm)
 end
 
 const ParameterChart = ParameterCoordinates
@@ -22,13 +18,6 @@ function parameter_chart(args...; kwargs...)
     Base.depwarn("Use parameter_coordinates instead of parameter_chart.", :parameter_chart)
     return parameter_coordinates(args...; kwargs...)
 end
-function parameter_chart(object::CatalysisRegime;
-    chart=:auto, coordinates=:auto, kwargs...)
-    Base.depwarn("Use parameter_coordinates; specify coordinates=:xk to retain the old standalone catalysis coordinates.", :parameter_chart)
-    resolved = chart === :auto && coordinates === :auto ? :xk : chart
-    return parameter_coordinates(object; chart=resolved, coordinates, kwargs...)
-end
-
 function _legacy_R_notice(name::Symbol)
     Base.depwarn(
         "`$name` is deprecated; use calc_R. The return value is now one RResult with .R, .error, and .per_region, not a Volume or vector of Volumes. Regions are measured independently and their union is counted once; omitted contain_overlap never requests first-hit allocation.",
@@ -106,7 +95,7 @@ end
 
 _legacy_volume_object(object) = object
 _legacy_volume_object(model::Bnc) = analyze_regimes(model; coordinates=:qK)
-_legacy_volume_object(regime::Union{BindRegime, BncRegime}) = analyze_regimes(regime)
+_legacy_volume_object(regime::BindRegime) = analyze_regimes(regime)
 
 function calc_volume(object; kwargs...)
     _legacy_R_notice(:calc_volume)
@@ -140,7 +129,7 @@ function get_volumes(paths::SIMOPaths, path_ids::Union{AbstractVector, Nothing}=
     options = _legacy_R_options(kwargs)
     return calc_R(paths; regimes=get_indices(paths, path_ids), options...)
 end
-function get_volumes(regimes::AbstractVector{<:AbstractRegime}; kwargs...)
+function get_volumes(regimes::AbstractVector{<:Union{BindRegime,SteadyStateRegime}}; kwargs...)
     _legacy_R_notice(:get_volumes)
     options = _legacy_R_options(kwargs)
     return calc_R(_legacy_volume_object(regimes); options...)
@@ -156,10 +145,10 @@ function get_volume(paths::SIMOPaths, path; kwargs...)
     options = _legacy_R_options(kwargs)
     return calc_R(paths; regimes=get_idx(paths, path), options...)
 end
-function get_volume(regime::Union{BindRegime, BncRegime}; kwargs...)
+function get_volume(regime::Union{BindRegime,SteadyStateRegime}; kwargs...)
     _legacy_R_notice(:get_volume)
     options = _legacy_R_options(kwargs)
-    return calc_R(analyze_regimes(regime); options...)
+    return calc_R(regime; options...)
 end
 function R_index(object; kwargs...)
     _legacy_R_notice(:R_index)
@@ -216,7 +205,6 @@ const SISOPaths = SIMOPaths
 const LEGACY_API_DEPRECATION_POLICY = (;
     siso="kept compatibility alias; prefer SIMO names in new code",
     vertex="1.x migration alias; use regime terminology in new code",
-    mixed="1.x migration alias; use BNC terminology in new code",
     catalysis_short="1.x migration alias; use full catalysis names in new code",
     qssKk="1.x migration alias; use wKk terminology in new code",
 )
@@ -374,46 +362,12 @@ function get_regimes_perm_dict(args...; kwargs...)
     )
 end
 
-function get_mixed_regime(args...; kwargs...)
-    (
-        _legacy_api_depwarn(:get_mixed_regime, :get_dynamic_regime, :mixed); get_dynamic_regime(
-            args...; kwargs...
-        )
-    )
-end
-function get_mixed_regimes(args...; kwargs...)
-    (
-        _legacy_api_depwarn(:get_mixed_regimes, :get_dynamic_regimes, :mixed); get_dynamic_regimes(
-            args...; kwargs...
-        )
-    )
-end
 function show_cat_dynamics(args...; kwargs...)
     (
         _legacy_api_depwarn(:show_cat_dynamics, :show_catalysis_dynamics, :catalysis_short); show_catalysis_dynamics(
             args...; kwargs...
         )
     )
-end
-function show_reduced_cat_dynamics(args...; kwargs...)
-    (
-        _legacy_api_depwarn(
-            :show_reduced_cat_dynamics, :show_reduced_catalysis_dynamics, :catalysis_short
-        ); show_reduced_catalysis_dynamics(args...; kwargs...)
-    )
-end
-function show_qcat_expression(args...; kwargs...)
-    (
-        _legacy_api_depwarn(:show_qcat_expression, :show_expression_qcat, :catalysis_short); show_expression_qcat(
-            args...; kwargs...
-        )
-    )
-end
-q_para_sym(args...) = begin
-    _legacy_api_depwarn(:q_para_sym, :w_sym, :qssKk)
-    cn = get_catalysis_network(args...)
-    w = w_sym(args...)
-    w[(cn.a_w + 1):end]
 end
 q_ss_sym(args...) = (_legacy_api_depwarn(:q_ss_sym, :w_sym, :qssKk); w_sym(args...))
 qssKk_sym(args...) = (_legacy_api_depwarn(:qssKk_sym, :wKk_sym, :qssKk); wKk_sym(args...))
@@ -489,7 +443,6 @@ get_perms(args...; kwargs...) = get_binding_perms(args...; kwargs...)
 get_indices(args...; kwargs...) = get_binding_indices(args...; kwargs...)
 n_binding_regimes(rgms::Regimes) = n_bind_regimes(rgms)
 n_regimes(model::Bnc) = n_bind_regimes(model)
-n_regimes(model::CatalysisData) = n_catalysis_regimes(model)
 
 export get_binding_regime,
     get_perm,
@@ -507,9 +460,7 @@ export get_vertices_graph!,
 export get_vertex, get_vertices
 export n_vertices, summary_vertex
 export get_regimes_perm_dict
-export get_mixed_regime, get_mixed_regimes
 export SISOPaths, get_SISO_graph, SISO_plot
-export q_para_sym, q_ss_sym, qssKk_sym
+export q_ss_sym, qssKk_sym
 export get_C_C0_nullity_qssKk, get_C_C0_qssKk, get_C_qssKk, get_C0_qssKk
-export show_cat_dynamics,
-    show_reduced_cat_dynamics, show_qcat_expression, show_condition_qssKk, show_ss_condition
+export show_cat_dynamics, show_condition_qssKk, show_ss_condition

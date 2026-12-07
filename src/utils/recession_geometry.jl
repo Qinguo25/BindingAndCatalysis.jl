@@ -101,43 +101,19 @@ function _graph_source_chart(grh::RegimeGraph, chart)
             "use recession_geometry or facet_recession_geometry on the original polyhedra."
         ),
     )
-    native = if grh.bn isa CatalysisData
-        :v
-    elseif haskey(grh.space_idx, :x)
-        :x
-    elseif haskey(grh.space_idx, :xk)
-        :xk
-    else
-        throw(ArgumentError("this RegimeGraph has no supported native source chart."))
-    end
-    resolved = isnothing(chart) ? native : Symbol(chart)
-    allowed = grh.bn isa CatalysisData ? (:v, :xk) : (native,)
-    resolved in allowed || throw(
-        ArgumentError(
-            "source recession geometry supports $(allowed) for this graph, " *
-            "got $(repr(resolved)); projected parameter interfaces are not native facets."
-        ),
-    )
-    haskey(grh.space_idx, resolved) || throw(
-        ArgumentError("this RegimeGraph does not contain source chart $(repr(resolved))."),
-    )
+    resolved = isnothing(chart) ? :x : Symbol(chart)
+    resolved === :x && haskey(grh.space_idx, :x) || throw(ArgumentError(
+        "Binding graph recession geometry requires the native :x chart."))
     return resolved
 end
 
 _native_edge_chart(grh::RegimeGraph) = _graph_source_chart(grh, nothing)
 
 function _graph_source_poly(grh::RegimeGraph, idx::Integer; chart=nothing)
-    resolved = _graph_source_chart(grh, chart)
+    _graph_source_chart(grh, chart)
     i = Int(idx)
     checkbounds(grh.neighbors, i)
-    C, C0 = if grh.bn isa CatalysisData
-        regime = get_catalysis_regime(grh.bn, i)
-        resolved === :v ? get_C_C0_v(regime) : get_C_C0_xk(regime)
-    elseif resolved === :x
-        get_C_C0_x(get_binding_regime(grh.bn, i; inv_info=false))
-    else
-        get_C_C0_xk(get_dynamic_regime(grh.bn, i))
-    end
+    C, C0 = get_C_C0_x(get_binding_regime(grh.bn, i; inv_info=false))
     return _build_polyhedron_from_C_C0(C, C0, 0; canonicalize=true)
 end
 
@@ -158,11 +134,7 @@ end
 """
     edge_recession_geometry(graph, from, to; chart=nothing) -> NamedTuple
 
-Inspect a stored edge in its native dominance geometry: binding `:x`,
-catalysis `:v` (or explicitly `:xk`), and combined BNC `:xk`. These source
-polyhedra describe dominance before imposing catalytic steady-state balance.
-Parameter charts such as `:qK` and `:wKk` are deliberately excluded because a
-singular projection can change facet dimensions.
+Inspect a binding graph edge in its native species chart `:x`.
 
 `source` and `target` contain the two endpoint facet diagnostics. The actual
 intersection has `interface_dim`, `interface_recession_dim`, and

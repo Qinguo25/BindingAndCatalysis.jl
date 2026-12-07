@@ -15,7 +15,7 @@ function regime_stability(rgm::SteadyStateRegime;
                           max_vertices::Integer=_DEFAULT_STABILITY_MAX_VERTICES)::Symbol
     max_vertices >= 0 || throw(ArgumentError("max_vertices must be nonnegative."))
     cn = rgm.network
-    binding = physical_binding(cn.bn)
+    binding = cn.bn
     L, N = big.(binding.L), big.(binding.N)
     W, B = big.(cn.w_matrix), big.(cn.conservation_matrix)
     all(>=(0), nonzeros(L)) && all(>=(0), nonzeros(W)) || return :unknown

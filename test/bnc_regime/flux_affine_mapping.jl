@@ -13,7 +13,6 @@ function _flux_mapping_documented_model(; F=nothing, F0=nothing, k_symbols=[:k1,
         x_picked=[:C1, :C2],
         Γ=[1 -1; -1 1],
         q_picked=[:qP, :qS],
-        qcat=[:qP],
         k_sym=k_symbols,
         v_sym=[:v1, :v2],
         w_sym=[:qTS],
@@ -47,29 +46,15 @@ end
             )
             cn = get_catalysis_network(model)
             n_k = length(scenario.symbols)
-            @test cn.n_v == 2
-            @test cn.n_k == n_k
+            @test size(cn.Γ,2) == 2
+            @test size(cn.F,2) == n_k
             @test x_symbol(model) == [:S, :P, :E, :C1, :C2]
-            @test q_symbol(model) == [:qP, :qTS, :qE]
+            @test q_symbol(model) == [:qS, :qP, :qE]
             @test wKk_symbol(model) == vcat([:qTS, :qE, :K1, :K2], scenario.symbols)
             @test v_symbol(model) == [:v1, :v2]
-
-            # qP≈P, qTS≈S, qE≈E. Solve the binding and flux-balance
-            # equations by hand below, independently of any affine-map API.
-            regime = get_dynamic_regime(model, [2, 1, 3], [1, 2]; check=true)
-            @test get_binding_perm(regime) == [2, 1, 3]
+            # qTS≈S, qE≈E. Solve the binding and flux-balance equations by hand.
+            regime = only(r for r in get_steady_state_regimes(model) if r.w_perm == [1,3])
             @test get_nullity(regime) == 0
-            Hv, hv = get_affine_wKk2v(regime)
-            @test size(Hv) == (2, 4 + n_k)
-            @test length(hv) == 2
-
-            # v1=k_eff1*S*E/K1 and v2=v1, where
-            # log(k_eff)=F*log(k)+F0. Each independent rate appears once.
-            expected_row = vcat(Rational{Int}[1, 1, -1, 0],
-                Rational{Int}.(scenario.expected_F[1, :]))
-            @test Matrix(Hv) == vcat(transpose(expected_row), transpose(expected_row))
-            @test hv == fill(scenario.expected_F0[1], 2)
-
             Hx, hx = get_affine_wKk2x(regime)
             # Nonzero probes test the affine algebra, including its extension
             # outside the regime's dominance inequalities.
@@ -93,7 +78,8 @@ end
                 # This is deliberately not a composition of production maps.
                 hand_logv = [hand_logx[4] + rate1, hand_logx[5] + rate2]
                 @test hand_logv[1] == hand_logv[2]
-                @test Hv * p + hv == hand_logv
+                logx = Hx*p + hx
+                @test cn.Π*logx + cn.F*logk + cn.F0 == hand_logv
             end
         end
     end
@@ -108,20 +94,17 @@ end
         K_sym=[:K1, :K3],
         Γ=[1 -1],
         Π=[0 0 0 1 0; 0 0 1 0 0],
-        q_picked=[:qS2], qcat=[:qS2],
+        q_picked=[:qS2],
         k_sym=[:κ],
         F=reshape([2, -1], 2, 1),
         F0=ExactLogExpr[exact_log10(5), exact_log10(2)],
     )
     @test wKk_symbol(model) == [:qE1, :qS, :K1, :K3, :κ]
     # qE1≈E1, qS≈2D. Consequently C1=(qE1*qS*K3/(2K1))^(1/2).
-    regime = get_dynamic_regime(model, [3, 1, 5], [1, 2]; check=true)
+    regime = only(r for r in get_steady_state_regimes(model) if r.w_perm == [1,5])
     @test get_nullity(regime) == 0
-    Hv, hv = get_affine_wKk2v(regime)
-    @test size(Hv) == (2, 5)
-    expected_row = Rational{Int}[1//2, 1//2, -1//2, 1//2, 2]
-    @test Matrix(Hv) == vcat(transpose(expected_row), transpose(expected_row))
-    @test hv == fill(exact_log10(5) - exact_log10(2) / 2, 2)
+    Hx, hx = get_affine_wKk2x(regime)
+    cn = get_catalysis_network(model)
 
     for sample in 1:3
         p = Rational{Int}[sample//3, -sample//2, -2//3, 1//4, (sample + 1)//5]
@@ -133,6 +116,6 @@ end
         logS2 = logC1 + rate1 - rate2
         hand_logv = [logC1 + rate1, logS2 + rate2]
         @test hand_logv[1] == hand_logv[2]
-        @test Hv * p + hv == hand_logv
+        @test cn.Π*(Hx*p + hx) + cn.F*p[end:end] + cn.F0 == hand_logv
     end
 end

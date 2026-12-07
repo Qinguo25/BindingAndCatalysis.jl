@@ -228,26 +228,10 @@ end
     end
 end
 
-function _regime_graph_kind(grh::RegimeGraph)
-    isnothing(grh.bn) && return :polyhedron
-    haskey(grh.space_idx, :qKk) && return :bnc
-    haskey(grh.space_idx, :v) && return :catalysis
-    return :binding
-end
-
 function _regime_graph_space_syms(grh::RegimeGraph, space::Symbol)
-    if space === :x
-        return x_sym(grh.bn)
-    elseif space === :qK
-        return qK_sym(grh.bn)
-    elseif space === :v
-        return v_sym(grh.bn)
-    elseif space === :xk
-        return xk_sym(grh.bn)
-    elseif space === :qKk
-        return qKk_sym(grh.bn)
-    elseif space === :wKk
-        return wKk_sym(grh.bn)
+    if !isnothing(grh.bn)
+        space === :x && return x_sym(grh.bn)
+        space === :qK && return qK_sym(grh.bn)
     end
     dim = grh.hp_data[_space(grh, space)].dim
     return Symbolics.variables(space, 1:dim)
@@ -307,11 +291,6 @@ function _regime_graph_edge_labels(
     return labels
 end
 
-function _catalysis_node_label(rgm::CatalysisRegime)
-    labels = dominance_labels(rgm)
-    return join(getproperty.([labels.f_plus; labels.f_minus], :text), "\n")
-end
-
 function _regime_index_text_offset(plot, labels, node_sizes)
     fontsize = plot.ilabels_fontsize[]
     fontsize = fontsize isa Real ? Float64(fontsize) : maximum(Float64.(fontsize))
@@ -322,112 +301,29 @@ function _regime_index_text_offset(plot, labels, node_sizes)
 end
 
 function _regime_graph_node_labels(grh::RegimeGraph)
-    kind = _regime_graph_kind(grh)
-    if kind === :polyhedron
-        return string.(1:length(grh.neighbors))
-    elseif kind === :binding
-        return get_node_labels(get_binding_network(grh))
-    elseif kind === :catalysis
-        return _catalysis_node_label.(get_catalysis_regimes(grh.bn))
-    else
-        return [
-            let labels = dominance_labels(rgm)
-                join(getproperty.([labels.q; labels.f_plus; labels.f_minus], :text), "\n")
-            end for rgm in _dynamic_bnc_regimes_data(grh.bn)
-        ]
-    end
-end
-
-function _bnc_color_nullity(rgm::BncRegime, edge_space::Symbol)
-    if edge_space === :qKk
-        return get_nullity(get_binding_regime(rgm))
-    elseif edge_space === :wKk
-        return get_nullity(rgm)
-    else
-        return get_nullity(rgm)
-    end
+    isnothing(grh.bn) && return string.(eachindex(grh.neighbors))
+    return get_node_labels(grh.bn)
 end
 
 function _regime_graph_node_colors(
-    grh::RegimeGraph;
-    edge_space::Symbol=_first_space(grh, (:qK, :qKk, :xk, :wKk, :v, :x)),
-    singular_color="#CCCCFF",
-    asymptotic_color="#FFCCCC",
-    regular_color="#CCFFCC",
+    grh::RegimeGraph; singular_color="#CCCCFF", asymptotic_color="#FFCCCC", regular_color="#CCFFCC",
 )
-    kind = _regime_graph_kind(grh)
-    if kind === :polyhedron
-        return fill(regular_color, length(grh.neighbors))
-    elseif kind === :binding
-        return get_node_colors(
-            get_binding_network(grh);
-            singular_color=singular_color,
-            asymptotic_color=asymptotic_color,
-            regular_color=regular_color,
-        )
-    elseif kind === :catalysis
-        return [
-            is_asymptotic(rgm) ? asymptotic_color : regular_color for
-            rgm in get_catalysis_regimes(grh.bn)
-        ]
-    else
-        return map(_dynamic_bnc_regimes_data(grh.bn)) do rgm
-            if _bnc_color_nullity(rgm, edge_space) > 0
-                singular_color
-            elseif any(is_asymptotic(rgm))
-                asymptotic_color
-            else
-                regular_color
-            end
-        end
-    end
+    isnothing(grh.bn) && return fill(regular_color, length(grh.neighbors))
+    return get_node_colors(grh.bn; singular_color, asymptotic_color, regular_color)
 end
 
 function _regime_graph_node_size(grh::RegimeGraph; default_node_size=50, kwargs...)
-    _regime_graph_kind(grh) === :polyhedron &&
-        return fill(default_node_size, length(grh.neighbors))
-    _regime_graph_kind(grh) === :binding && return get_node_size(
-        get_binding_network(grh); default_node_size=default_node_size, kwargs...
-    )
-    return fill(default_node_size, length(grh.neighbors))
+    isnothing(grh.bn) && return fill(default_node_size, length(grh.neighbors))
+    return get_node_size(grh.bn; default_node_size, kwargs...)
 end
 
-function _node_subset_by_nullity(
-    grh::RegimeGraph;
-    hide_nullity_ge_2::Bool=false,
-    edge_space::Symbol=_first_space(grh, (:qK, :qKk, :xk, :wKk, :v, :x)),
-)
-    kind = _regime_graph_kind(grh)
-    if kind === :bnc
-        regimes = _dynamic_bnc_regimes_data(grh.bn)
-        nodes = findall(is_feasible, regimes)
-        hide_nullity_ge_2 || return nodes
-        return [
-            i for i in nodes if _bnc_color_nullity(regimes[i], edge_space) <= 1
-        ]
-    end
-    hide_nullity_ge_2 || return collect(1:length(grh.neighbors))
-    if kind === :polyhedron
-        return collect(1:length(grh.neighbors))
-    elseif kind === :binding
-        model = get_binding_network(grh)
-        return [i for i in 1:length(grh.neighbors) if get_nullity(model, i) <= 1]
-    else
-        return collect(1:length(grh.neighbors))
-    end
+function _node_subset_by_nullity(grh::RegimeGraph; hide_nullity_ge_2::Bool=false)
+    isnothing(grh.bn) && return collect(eachindex(grh.neighbors))
+    return _node_subset_by_nullity(grh.bn; hide_nullity_ge_2)
 end
 
 function _regime_graph_title(grh::RegimeGraph, edge_space::Symbol)
-    kind = _regime_graph_kind(grh)
-    prefix = if kind === :polyhedron
-        "Polyhedron"
-    elseif kind === :binding
-        "Binding"
-    elseif kind === :catalysis
-        "Catalysis"
-    else
-        "Bnc"
-    end
+    prefix = isnothing(grh.bn) ? "Polyhedron" : "Binding"
     return "$prefix regime graph (:$edge_space)"
 end
 
@@ -484,10 +380,6 @@ end
 function draw_graph(model; kwargs...)
     return draw_graph(get_binding_network(model), get_neighbor_graph_qK(model); kwargs...)
 end
-function draw_graph(model::CatalysisData, grh=nothing; kwargs...)
-    return draw_graph(isnothing(grh) ? get_catalysis_regimes_graph!(model) : grh; kwargs...)
-end
-
 """
     draw_graph(grh::SIMOPaths; kwargs...) -> (Figure, Axis/Axis3, GraphPlot)
 
@@ -554,13 +446,8 @@ end
 """
     draw_graph(grh::RegimeGraph; chart=nothing, kwargs...)
 
-Draw a binding, catalysis, or Bnc `RegimeGraph`.
-
-`chart` selects which edge layer to render. Useful values are:
-
-  - binding graph: `:x`, `:qK`
-  - catalysis graph: `:v`, `:xk`
-  - Bnc graph: `:xk`, `:qKk`, `:wKk`
+Draw a binding or polyhedral regime graph. Binding graphs have two edge
+layers, `:x` and `:qK`. For a polyhedral graph, use its coordinate name.
 """
 function draw_graph(
     rgm_grh::RegimeGraph;
@@ -591,12 +478,12 @@ function draw_graph(
     chart = isnothing(chart) ? edge_space : chart
     layout_chart = isnothing(layout_chart) ? layout_edge_space : layout_chart
     chart = if isnothing(chart)
-        _first_space(rgm_grh, (:qK, :qKk, :xk, :wKk, :v, :x))
+        _first_space(rgm_grh, (:qK, :x))
     else
         Symbol(chart)
     end
     layout_chart = if isnothing(layout_chart)
-        _first_space(rgm_grh, (:x, :v, :xk, :qK, :qKk, :wKk))
+        _first_space(rgm_grh, (:x, :qK))
     else
         Symbol(layout_chart)
     end
@@ -626,7 +513,7 @@ function draw_graph(
     node_labels =
         isnothing(node_labels) ? _regime_graph_node_labels(rgm_grh) : collect(node_labels)
     node_colors = if isnothing(node_colors)
-        _regime_graph_node_colors(rgm_grh; edge_space=chart)
+        _regime_graph_node_colors(rgm_grh)
     else
         collect(node_colors)
     end
@@ -638,7 +525,7 @@ function draw_graph(
 
     keep_nodes =
         (x -> _hide_isolated_nodes(full_grh, x; hide=hide_isolated_nodes))(_node_subset_by_nullity(
-            rgm_grh; hide_nullity_ge_2=hide_nullity_ge_2, edge_space=chart
+            rgm_grh; hide_nullity_ge_2
         ))
     node_indices = if length(keep_nodes) < nv(grh)
         grh, _ = induced_subgraph(grh, keep_nodes)

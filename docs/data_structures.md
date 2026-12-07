@@ -18,10 +18,9 @@ an unnecessary copy can still be worthwhile when the resulting code is simpler.
 | --- | --- |
 | `n`, `r`, `d` | Species, independent binding reactions, and binding totals; `n = r + d`. |
 | `n_v`, `r_v`, `n_k`, `d_w` | Catalytic fluxes, independent catalytic state directions, independent rate constants, and reduced conserved totals; `d = r_v + d_w`. |
-| `m` | Ambient dimension of the coordinate space under discussion. Binding `qK` has `m = n`; BNC `wKk` has `m = d_w + r + n_k`. |
+| `m` | Ambient dimension of the coordinate space under discussion. Binding `qK` has `m = n`; physical `wKk` has `m = d_w + r + n_k`. |
 | `u`, `b` | Fiber and base dimensions; `b = m - u`. |
 | `V`, `E`, `H` | Number of graph vertices, directed adjacency records, and unique hyperplanes. |
-| `B`, `C` | Numbers of binding and catalysis regimes. The matched catalog contains `B*C` objects. |
 | `P`, `S` | Number of returned paths and total number of vertex IDs in those paths. |
 
 All concentration totals retain the `q` prefix. Dimension symbols above describe
@@ -43,13 +42,13 @@ The ownership graph deliberately contains parent references:
 ```text
 Bnc → catalogs/graphs/numerical template
  ↓             ↑
-CatalysisData   regime.network
+physical data   regime.network
 
 RegimeAnalysis → source model + owned constraints + restricted snapshots + cache
 SIMOPaths      → source model + raw paths + condition backend
 ```
 
-Keeping one source regime, restricted snapshot, or control model can therefore
+Keeping one source regime or restricted snapshot can therefore
 keep its whole parent model and caches reachable. Julia's garbage collector can
 collect unreachable cycles; the issue is a live reference, not a leak caused by
 cycles themselves. Release obsolete analysis/path/model references when a task
@@ -61,7 +60,7 @@ detaching `copy` at every input boundary. Treat input sparse arrays as belonging
 to the model once passed in, or pass an explicit copy if the caller will later
 modify its own matrix.
 
-## 1. Core model and regime catalog: seven types
+## 1. Core model and regime catalogs
 
 Definitions are in [`BindingAndCatalysis.jl`](../src/BindingAndCatalysis.jl).
 
@@ -72,39 +71,12 @@ Definitions are in [`BindingAndCatalysis.jl`](../src/BindingAndCatalysis.jl).
 | `N`, `L` | Sparse integer matrices, `r × n` and `d × n`. These define the model. |
 | `r`, `n`, `d`; `direction` | Dimension metadata and exact determinant-sign result. |
 | `x_sym`, `q_sym`, `K_sym` | Symbol vectors of lengths `n`, `d`, `r`. |
-| `catalysis` | Reference to attached `CatalysisData`, or `nothing`. |
-| `BindRegimes`, `BncRegimes` | Model-owned catalogs, built on demand. |
+| `catalysis` | Physical stoichiometry, rates, active flux selection and conserved totals, or `nothing`. |
+| Binding and steady-state catalog caches | Built on demand and invalidated when the model changes. |
 | `vertices_graph`, `_vertices_Nρ_inv_dict` | Binding graph and affine seed-factorization cache. The field names are historical. |
 | `_regimes_affine_ready`, `_regimes_affine_lock`, `_integration_helper_lock` | Readiness and synchronization of expensive shared caches. |
 | `_diagnostics`, `_definition_revision` | Diagnostics and revision used to reject stale `RegimeAnalysis` objects. |
 | `IntegrationHelper`, `_L_helper` | Lazy numerical helper and prebuilt dominance helper. |
-
-`catalysis`, `BncRegimes`, `vertices_graph`, and `_vertices_Nρ_inv_dict` are
-declared `Union{Any, Nothing}`, which is equivalent to `Any`. Several definitions
-occur before the concrete cache types are loaded. These fields mark dispatch
-boundaries; they do not duplicate the referenced matrices. Narrowing them would
-require adjusting type/include order or introducing an interface. Do that only
-when it improves clarity or profiling identifies a hot dispatch site.
-
-### `CatalysisData` — reduced dynamic chart and its caches
-
-| Fields | Dimensions and ownership |
-| --- | --- |
-| `bn` | Reference to the parent model. |
-| `physical`, `matched_regimes` | Shared original stoichiometry and conservation data, and the optional cache of matched dynamic regimes. |
-| `Γ`, `Π` | Sparse integer change matrix and monomial exponents; `Γ` has `n_v` columns and `Π` is `n_v × n`. |
-| `F`, `F0` | Sparse rational affine rate map, `n_v × n_k`, and `n_v` exact offsets: `log k_old = F log k + F0`. |
-| `S`, `L_Γ` | Independent catalytic change rows, `r_v × n_v`, and the integer left-nullspace basis used to repair conserved totals. |
-| `r_v`, `n_v`, `n_k`, `d_w`, `a_w` | Dimension/split metadata; `a_w` separates the dependent and former parameter parts of the conserved block. |
-| `k_sym`, `v_sym` | Independent-rate and flux symbols, lengths `n_k`, `n_v`. |
-| `_S_sparse`, `_Π_sparse` | `Float64` sparse copies of `S` and `Π` for numerical kernels. |
-| `S_pos_neg`, `_S_helper` | Stacked positive/negative change rows, `2r_v × n_v`, and its dominance helper. |
-| `CatalysisRegimes`, `vertices_graph` | Owned catalysis catalog and lazily built catalytic graph. |
-
-Integer/exact and floating copies here serve different algorithms. Removing one
-globally would introduce repeated conversions or change exact geometry. The
-reduced chart uses `[qcat; w]` as its binding totals. `physical_binding(model)`
-exposes the original coordinates.
 
 ### `Regimes{T,R,A}` — immutable catalog wrapper
 
@@ -134,48 +106,20 @@ matrices with implicit operators would make sparse elimination and inspection
 harder. Consider changing this only if retained matrix payload dominates a
 real workload.
 
-### `CatalysisRegime{F}` — mutable flux-dominance cell
+### Physical catalysis and steady-state cells
 
-| Fields | Dimensions and ownership |
-| --- | --- |
-| `network`, `perm`, `idx`, `is_asymptotic` | Parent catalytic-network reference; dominant positive/negative flux choices; ID; source asymptotic flag. |
-| `P_pos_neg`, `P0_pos_neg` | Stacked production/consumption dominant-flux map, `2r_v × n_v`, and offsets. |
-| `P`, `P0` | Positive-minus-negative balance map, `r_v × n_v`, and offsets. |
-| `C`, `C0` | Dominance inequalities in flux coordinates. |
-| `CΠ`, `PΠ` | Products with `Π`, giving native state-space conditions and balance exponents; each has `n` columns. |
+Catalytic data are attached to the binding model and retain the original
+binding-total order. The active columns of `Γ` and corresponding rows of
+`Π` define the physical rate law. The conserved totals `w` depend on these
+active changes. Flux winners in each `SteadyStateRegime` refer to original
+input columns, including when only a subset is active. The numerical rate
+and flux orders follow `k_symbol(model)` and `v_symbol(model)`.
 
-These arrays are cached on the regime and shared by every `BncRegime` that uses
-it. A matched regime holds references rather than copying the full binding and
-catalysis objects.
-
-### Physical steady-state and dynamic matched cells
-
-`get_steady_state_regimes(model)` returns `SteadyStateRegime` cells. Their `w_perm`,
-`flux_pos`, and `flux_neg` select contributions to conserved totals and flux
-balances. With an explicit reduced chart, `get_dynamic_regimes(model)` returns
-the matched `BncRegime` cells described below. A graph of matched regimes
-uses IDs from the dynamic catalog.
-
-### `BncRegime` — mutable matched steady-state cell
-
-| Fields | Dimensions and ownership |
-| --- | --- |
-| `bind_rgm`, `catalysis_rgm` | Shared source-regime references. |
-| `H_bd` | Floating catalytic state derivative block, `r_v × r_v`. |
-| `is_dstable`, `is_feasible` | D-stability certificate cache and feasibility under the current catalytic rate map. `nothing` is uncomputed; `missing` is undetermined for the certificate. |
-| `H_inner`, `H0_inner`, `nlt` | Inner steady-state affine data and its rank deficiency; the unreduced inner input has dimension `n`. |
-| `H`, `H0` | Species response map in `wKk`, `n × (d_w+r+n_k)`, and `n` offsets when available. |
-| `C_qKk_cat`, `C0_qKk_cat`, `nlt_qKk_cat` | Catalytic consistency in the `n+n_k` dimensional `qKk` chart. |
-| `C_wKk`, `C0_wKk`, `nlt_wKk` | Reduced consistency conditions in `wKk`. |
-| `volume` | Historical `Volume` slot. |
-
-Matching currently allocates the full `B*C` product and initializes its
-steady-state information. Filtering feasible or D-stable regimes afterwards
-does not save this allocation. A lazy matched catalog could help models with a
-large infeasible product, but it would change catalog indexing, graph propagation,
-and cache semantics. Measure the product and rejected fraction before taking on
-that redesign. `is_dstable=false` is not a claim that every physical parameter
-point in the regime is unstable.
+`get_steady_state_regimes(model)` returns cells whose `w_perm`, `flux_pos`,
+and `flux_neg` record the winning terms. Each cell retains its source
+network and conditions. Its source facets determine adjacency and its
+parameter image determines coverage. See the
+[graph and projection guide](user_guide.md#shared-facets-and-parameter-coverage).
 
 ### `IntegrationHelper` — mutable model-level numerical template
 
@@ -314,7 +258,7 @@ Definitions: [`fiber/core.jl`](../src/fiber/core.jl),
 
 The fiber records are general coordinate data. The implemented pair-memo
 backend remains binding-specific: `Axis1DProblem` stores a `Bnc` and a `qK`
-axis, and its geometry getters use binding regimes. Adding a BNC provider or
+axis, and its geometry getters use binding regimes. Adding a catalytic steady-state provider or
 weighted observable requires an explicit change at this boundary.
 
 The packed reachability payload is approximately $V^2/8$ bytes. For example,
@@ -360,28 +304,19 @@ should complement the raw-path API rather than silently dropping paths.
 Treat returned polyhedra as read-only. A caller mutating one may also mutate
 backend-cached conditions.
 
-## 6. Numerical continuation and linear control: three types
+## 6. Numerical continuation and trajectories
 
 Definitions: [`qK_x_mapping.jl`](../src/qK_x_mapping.jl),
-[`catalysis_dynamics.jl`](../src/catalysis_dynamics.jl),
-[`BncControl.jl`](../src/BncControl.jl).
+[`catalysis_dynamics.jl`](../src/catalysis_dynamics.jl).
 
 | Type | Complete field groups | Dimensions / ownership |
 | --- | --- | --- |
 | `HomotopyParams{V,SV1,SV2}` | `startlogqK`, `ΔlogqK`, `logx`, `logqK`, `logq`, `logK`, `logqK_max`; `M`, `M_lu`; `logx_M_view`, `logq_M_view`, `M_top`, `M_top_diag`. | Solve-local mutable buffers in an immutable wrapper. The main vectors have length `n`; `logq`/`logK` are views into `logqK`; the last four fields view vector entries or matrix nonzeros. Matrix and LU are copied from the model template. |
-| `TimecurveParam{V,SV}` | `logk`, `x_scaled`, `q_scaled`, `logv`, `v_scaled`, `qdot_scaled`, `rhs`, `M`, `M_lu`, `M_top`. | Solve-local buffers of lengths `n_v`, `n`, `d`, `n_v`, `n_v`, `r_v`, `n`; owns sparse matrix/LU, with `M_top` a view. `logk` stores the mapped old-flux rate constants. |
-| `BncLinearControlModel` | `rgm`, `A`, `B`, `C`, `D`, `H_bd`, `B_full`; `input`, `output`, `input_indices`, `output_indices`, `output_space`; `qcat_symbols`, `wKk_symbols`, `x_symbols`; `hbd_source`, `timescale_source`, `eigvals`, `stable`. | Owns dense numerical control matrices and metadata while referencing the source regime. With `s=r_v`, selected input count `i`, output count `o`, matrix shapes are `s×s`, `s×i`, `o×s`, `o×i`. `H_bd` is `s×s`; `B_full` has all `wKk` input columns. |
 
 Views in ODE parameter records save copies; they also require the parent arrays
 to keep their size and nonzero layout. Do not `resize!` or structurally modify
 `M` during a solve. Multiple solves must have separate parameter records and
 factorizations. Sharing a mutable LU to save memory would create a race.
-
-The control model's `stable` is the Hurwitz result of its particular numerical
-matrix `A`; it is distinct from the source regime's D-stability certificate.
-Selected and full input matrices intentionally coexist to support diagnostics.
-Control model arrays are ordinary mutable arrays and can be modified by a
-caller; previously computed eigenvalues and the `stable` flag will not update.
 
 ## 7. Exact scalars and measure results: seven types
 
@@ -434,8 +369,6 @@ These are additional type declarations rather than additional storage objects.
 
 | Declaration | Meaning |
 | --- | --- |
-| `AbstractBnc` | Parent interface for `Bnc` and `CatalysisData`. |
-| `AbstractRegime` | Parent for binding, catalysis, and matched regimes. |
 | `AbstractHyperPlane` | Parent for native and reduced hyperplane records. |
 | `AbstractHelper` | Parent for dominance-enumeration helpers. |
 | `AbstractSliceType` | Parent for slice labels such as `OrderedRegimePath`. |
@@ -533,8 +466,6 @@ condition backend can still have a large construction peak.
 
 ## Keeping this inventory current
 
-At the time of this inventory, the source declares 50 concrete/parametric
-struct types, five abstract interfaces, and eleven aliases listed above.
 Update the corresponding section when adding a type or changing ownership,
 dimensions, cache lifetime, or invalidation behavior. A lightweight declaration
 check is:

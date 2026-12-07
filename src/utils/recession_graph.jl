@@ -1,3 +1,18 @@
+function get_neighbor_graph(grh::RegimeGraph; edge_space=nothing,
+                            both_side::Bool=false, asymptotic::Bool=false)
+    space_idx = _space(grh, isnothing(edge_space) ? _first_space(grh, (:qK, :x)) : Symbol(edge_space))
+    n = length(grh.neighbors)
+    g = SimpleDiGraph(n)
+    for (i, edges) in enumerate(grh.neighbors)
+        for e in edges
+            _edge_has_space(e, space_idx) || continue
+            (!both_side && e.to < i) && continue
+            add_edge!(g, i, e.to)
+        end
+    end
+    return asymptotic ? _filter_recession_edges(grh, g) : g
+end
+
 # Short-lived diagnostics: no extra polyhedra or edge caches are retained by a model.
 function _recession_edge_styles(rgm_graph::RegimeGraph, graph::AbstractGraph)
     if isnothing(rgm_graph.bn)

@@ -64,9 +64,8 @@ Base.filter(predicate, analysis::RegimeAnalysis) = Base.filter(predicate, get_re
 Return current restricted snapshots in their source catalog order. Geometry and
 dominance filters inspect the constrained support. `parameter_codim` accepts an
 integer or inclusive `(minimum, maximum)` pair; an empty support has codimension
-`-1`. `source_singular` inspects the original state mapping. The retained
-`stable` keyword compares the source regime's `is_dstable` certificate;
-`stable=false` does not select regimes that are unstable at every parameter point.
+`-1`. `source_singular` inspects the original state mapping. Use `stability=:stable`, `:unstable`,
+or `:unknown` to filter on the source physical stability certificate.
 `filter` receives `RestrictedRegime` snapshots and combines with the keyword filters.
 """
 function get_regimes(
@@ -80,9 +79,11 @@ function get_regimes(
     boundary_only::Union{Nothing, Bool}=nothing,
     source_singular::Union{Nothing, Bool}=nothing,
     stable::Union{Nothing, Bool}=nothing,
+    stability::Union{Nothing, Symbol}=nothing,
     filter::Union{Nothing, Function}=nothing,
 )
     regimes = getfield(_check_analysis_current(analysis), :restricted_regimes)
+    _check_stability_filters(analysis.coordinate_system, stable, stability)
     return Base.filter(regimes) do rr
         (isnothing(feasible) || rr.feasible === feasible) &&
             (isnothing(full_dim) || rr.full_dim === full_dim) &&
@@ -94,7 +95,7 @@ function get_regimes(
             (isnothing(strict_asymptotic) || rr.strict_asymptotic === strict_asymptotic) &&
             (isnothing(boundary_only) || rr.boundary_only === boundary_only) &&
             (isnothing(source_singular) || is_singular(rr.regime) === source_singular) &&
-            (isnothing(stable) || is_dstable(rr.regime) === stable) &&
+            _matches_source_stability(rr.regime, stable, stability) &&
             (isnothing(filter) || filter(rr))
     end
 end
@@ -109,15 +110,7 @@ function _analysis_selected_ids(sources, selection)
     ids = Int[]
     for item in items
         matches = filter(sources) do source
-            if item isa Integer
-                get_idx(source) == item
-            elseif item isa CatalysisRegime && source isa BncRegime
-                get_catalysis_regime(source) === item
-            elseif item isa BindRegime && source isa BncRegime
-                get_binding_regime(source) === item
-            else
-                source === item
-            end
+            item isa Integer ? get_idx(source) == item : source === item
         end
         isempty(matches) && throw(ArgumentError("A selected regime is not in this analysis's source catalog."))
         append!(ids, Int[get_idx(source) for source in matches])
@@ -159,52 +152,62 @@ function _analysis_restrictions(sources, constraints; version::UInt64=UInt64(1))
     ) for source in sources]
 end
 
+_source_coordinates(::Type) = :auto
+_source_coordinates(::Type{<:BindRegime}) = :qK
+_source_coordinates(::Type{<:Union{SteadyStateCatalysis,SteadyStateRegime}}) = :wKk
+_source_coordinates(::Type{Union{}}) = :auto
+
+function _analysis_coordinates(object, constraints, coordinates, regimes, catalog=:auto)
+    catalog isa Symbol && catalog in (:auto, :binding, :steady_state) ||
+        throw(ArgumentError("catalog must be :binding, :steady_state or :auto."))
+    chart = coordinates isa ParameterCoordinates ? coordinates.coordinate_system : coordinates
+    chart isa Symbol && chart in (:auto, :qK, :wKk) ||
+        throw(ArgumentError("Parameter coordinates must be :qK, :wKk or :auto."))
+    selection = regimes isa Union{AbstractVector,Tuple,AbstractSet} ? regimes : (regimes,)
+    kind = _source_coordinates(eltype(selection))
+    if kind === :auto && !(eltype(selection) <: Integer)
+        for x in selection
+            next = _source_coordinates(typeof(x))
+            next === :auto && continue
+            kind in (:auto, next) || throw(ArgumentError("The selection mixes binding and steady-state regimes."))
+            kind = next
+        end
+    end
+    for required in (_source_coordinates(typeof(object)), kind,
+                     catalog === :auto ? :auto : catalog === :binding ? :qK : :wKk,
+                     isnothing(constraints) ? :auto : constraints.coordinate_system)
+        required === :auto && continue
+        chart in (:auto, required) || throw(ArgumentError("The selected regime, catalog and constraints must use the same parameter coordinates."))
+        chart = required
+    end
+    model = get_binding_network(object)
+    chart === :auto && return _has_catalysis(model) ? :wKk : :qK
+    chart === :wKk && !_has_catalysis(model) && throw(ArgumentError("Steady-state coverage requires a catalytic model."))
+    return chart
+end
+
 """
     analyze_regimes(model; constraints=nothing, coordinates=:auto, regimes=nothing)
 
-Build constraint-aware regime geometry in `:qK` for binding and `:wKk` for
-binding–catalysis. A standalone `CatalysisRegime` selects the union of all its
-matching BNC regimes. Original singular regimes remain in the source catalog.
-Named reduced coordinates carry equal Euclidean weight in R-index estimates.
-
-Supported inputs are `Bnc`, `BindRegime`, `CatalysisRegime`, `BncRegime`, and
-the model's current `CatalysisData`. In `:wKk`, source IDs refer to the
-matched regimes of the explicit dynamic chart. Path objects such as
-`SIMOPaths` have a separate, projected parameter space.
+Restrict the binding catalog in `:qK` or the physical steady-state catalog in
+`:wKk`. Regime objects and supplied constraints select their coordinate family.
+An unrestricted catalytic model uses `:wKk`. Singular cells retain their
+projected parameter support and original catalog ID.
 """
 function analyze_regimes(
-    object::Union{Bnc, BindRegime, CatalysisRegime, BncRegime, CatalysisData};
+    object::Union{Bnc, BindRegime, SteadyStateRegime, SteadyStateCatalysis};
     constraints::Union{Nothing, ParameterConstraints}=nothing,
-    coordinates=:auto, regimes=nothing,
+    coordinates=:auto, regimes=nothing, catalog=:auto,
 )
     model = get_binding_network(object)
-    object isa CatalysisData && object !== get_catalysis_network(model) &&
-        throw(ArgumentError(
-            "This CatalysisData is no longer the model's current catalysis definition. Pass the current model or its current CatalysisData.",
-        ))
+    object isa SteadyStateCatalysis && object !== model.catalysis &&
+        throw(ArgumentError("The physical catalysis definition is stale."))
     source_revision = getfield(model, :_definition_revision)
     coordinate_object = coordinates isa ParameterCoordinates ? coordinates : nothing
     isnothing(coordinate_object) || coordinate_object.model === model || throw(ArgumentError(
         "Parameter coordinates belong to a different model.",
     ))
-    requested = isnothing(coordinate_object) ? coordinates : coordinate_object.coordinate_system
-    requested isa Symbol || throw(ArgumentError("coordinates must be a symbol or ParameterCoordinates."))
-    resolved = if requested !== :auto
-        requested
-    elseif !isnothing(constraints)
-        constraints.coordinate_system
-    elseif object isa BindRegime || !_has_catalysis(model)
-        :qK
-    else
-        :wKk
-    end
-    resolved in (:qK, :wKk) || throw(ArgumentError("RegimeAnalysis supports :qK and :wKk parameter coordinates."))
-    object isa Union{BncRegime, CatalysisRegime, CatalysisData} && resolved !== :wKk && throw(ArgumentError(
-        "Birth–death regime analyses require :wKk parameter coordinates.",
-    ))
-    object isa BindRegime && resolved !== :qK && throw(ArgumentError(
-        "Binding regime analyses require :qK parameter coordinates.",
-    ))
+    resolved = _analysis_coordinates(object, constraints, coordinates, regimes, catalog)
     owned = if isnothing(constraints)
         _copy_parameter_constraints(parameter_constraints(
             isnothing(coordinate_object) ? parameter_coordinates(model; coordinates=resolved) : coordinate_object,
@@ -218,7 +221,7 @@ function analyze_regimes(
     owned.parameter_coordinates.original_symbols == _chart_symbols(model, resolved) || throw(ArgumentError(
         "Constraint parameter symbols do not match the model's current coordinate order.",
     ))
-    sources = AbstractRegime[(resolved === :qK ? get_binding_regimes(model) : get_dynamic_regimes(model; feasible=nothing))...]
+    sources = AbstractRegime[(resolved === :qK ? get_binding_regimes(model) : get_steady_state_regimes(model))...]
     if object isa AbstractRegime && !isnothing(regimes)
         _analysis_selected_ids(sources, object)  # The receiver must still belong to its catalog.
     end
@@ -237,7 +240,7 @@ end
 
 function analyze_regimes(object; kwargs...)
     throw(ArgumentError(
-        "analyze_regimes does not support $(typeof(object)). Pass a Bnc, BindRegime, CatalysisRegime, BncRegime, or current CatalysisData. SIMOPaths and other path objects require analysis in their projected parameter space; they are not converted to the parent model's regime catalog.",
+        "analyze_regimes supports binding and physical steady-state regimes. Use calc_R(paths) for a projected SIMO path.",
     ))
 end
 

@@ -122,34 +122,3 @@ end
     generic = polyhedra_regime_graph([source_poly])
     @test_throws ArgumentError BindingAndCatalysis._graph_source_poly(generic, 1)
 end
-
-@testset "Native catalysis and BNC source charts" begin
-    model = minimal_catalysis_model()
-    catalysis = get_catalysis_network(model)
-    cat_graph = get_catalysis_regimes_graph!(model)
-    @test BindingAndCatalysis._native_edge_chart(cat_graph) === :v
-    flux_source = BindingAndCatalysis._graph_source_poly(cat_graph, 1)
-    state_source = BindingAndCatalysis._graph_source_poly(cat_graph, 1; chart=:xk)
-    # Native graph dominance comes before the one steady-state balance
-    # equality; it must not silently lose a source dimension.
-    @test recession_geometry(flux_source).dim == catalysis.n_v
-    @test recession_geometry(state_source).dim == model.n + catalysis.n_k
-    @test_throws ArgumentError BindingAndCatalysis._graph_source_poly(
-        cat_graph, 1; chart=:qK
-    )
-
-    bnc_graph = get_bnc_regimes_graph!(model)
-    @test BindingAndCatalysis._native_edge_chart(bnc_graph) === :xk
-    from = findfirst(neighbors -> !isempty(neighbors), bnc_graph.neighbors)
-    @test !isnothing(from)
-    if !isnothing(from)
-        to = first(bnc_graph.neighbors[from]).to
-        edge = edge_recession_geometry(bnc_graph, from, to)
-        @test edge.chart === :xk
-        @test edge.source.ambient_dim == model.n + catalysis.n_k
-        @test edge.interface_full_recession
-        @test_throws ArgumentError edge_recession_geometry(
-            bnc_graph, from, to; chart=:wKk
-        )
-    end
-end

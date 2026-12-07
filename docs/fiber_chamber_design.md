@@ -98,20 +98,9 @@ Public keyword conventions follow the maintained SIMO API (`recompute`,
 and `abs_tol` are not silently translated; callers receive an error that names
 the maintained replacement.
 
-The maintained regime query is `is_dstable(...)`, with the cached BNC result in
-`BncRegime.is_dstable`. The former `is_stable(...)` query and `is_stable`
-property remain deprecated forwarding aliases. A `true` result certifies
-D-stability of `H_bd`, `false` means that `H_bd` is not D-stable, and `missing`
-means that no certificate was obtained. A negative certificate does not imply
-instability throughout the regime or at every parameter point. The pure
-`BindRegime` result `true` is a binding-only compatibility convention and says
-nothing about attached catalysis. The names `judge_stability!`,
-`stability_code`, and the regime filter `stable=` remain and refer to this
-D-stability certificate; `BncLinearControlModel.stable` and finite steady-state root
-stability labels retain their separate meanings.
-
-Use `recompute=true` and call `stability_code(...)` when a numeric code is
-needed; the former `recalculate` and `return_code` keywords raise guided errors.
+For physical catalytic steady states, `regime_stability(cell)` gives a conditional
+strong-dominance certificate. At specified physical parameters, `finite_steady_states`
+reports the Jacobian and local stability for each returned root.
 
 ## Recession facets and asymptotic path pruning
 
@@ -157,8 +146,8 @@ therefore serve separate purposes.
 
 The current diagnostic API is `recession_geometry`,
 `facet_recession_geometry`, and `edge_recession_geometry`. These use the
-floating-point CDD backend. Native graph diagnostics precede catalytic balance
-and support binding `:x`, catalysis `:v` (or `:xk`), and BNC `:xk`.
+floating-point CDD backend. Native graph recession diagnostics use the binding `:x` chart. Physical
+catalytic adjacency instead uses shared facets in realizable species and flux space.
 `kind=:width` and `kind=:recession_boundary` compare the facet with its source;
 `interface_full_recession` compares the actual interface with its own finite
 dimension. Ordinary graph plots use the latter for solid/dashed styling and

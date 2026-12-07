@@ -1,20 +1,7 @@
 export SteadyStateRegime, get_steady_state_regime, get_steady_state_regimes
-
-"""A simultaneous dominance choice for the conserved totals and active flux balances."""
-struct SteadyStateRegime
-    network::SteadyStateCatalysis
-    idx::Int
-    w_perm::Vector{Int}
-    flux_pos::Vector{Int}
-    flux_neg::Vector{Int}
-    C_xk::SparseMatrixCSC{Rational{Int}, Int}
-    C0_xk::Vector{ExactLogExpr}
-    # The full rectangular relation is A log(x) = B log(w,K,k) - offset.
-    A::SparseMatrixCSC{Rational{Int}, Int}
-    B::SparseMatrixCSC{Rational{Int}, Int}
-    offset::Vector{ExactLogExpr}
-    independent_rows::Vector{Int}
-end
+export match_regimes!, bnc_regime_diagnostics, get_steady_state_perm
+export get_affine_wKk2x, get_C_C0_nullity_xk, get_C_C0_nullity_wKk
+export get_C_C0_wKk, get_C0_wKk, get_C_wKk
 
 function _steady_dominance_choices(matrix, log_primes=Dict{Int,Rational{BigInt}}())
     helper = _build_matrix_helper(matrix)
@@ -99,7 +86,7 @@ function _steady_state_regimes(cn::SteadyStateCatalysis)
     log_primes = Dict{Int,Rational{BigInt}}()
     w_choices = _steady_dominance_choices(cn.w_matrix, log_primes)
     flux_choices = _steady_dominance_choices(S_to_S_pos_neg(sparse(gamma)), log_primes)
-    flux_map = hcat(cn.Π, cn.F)
+    flux_map, rate_offsets = get_affine_xk2v(cn)
     n_eq = length(cn.balance_rows)
     pos, neg = 1:n_eq, (n_eq + 1):(2 * n_eq)
     nwK = size(cn.w_matrix, 1) + size(cn.bn.N, 1)
@@ -110,10 +97,10 @@ function _steady_state_regimes(cn::SteadyStateCatalysis)
         P, p = flux.map
         difference = P[pos, :] - P[neg, :]
         balance = difference * flux_map
-        bias = p[pos] - p[neg] + difference * cn.F0
+        bias = p[pos] - p[neg] + difference * rate_offsets
         D, d = flux.condition
         flux_condition = D * flux_map
-        flux_offset = d + D * cn.F0
+        flux_offset = d + D * rate_offsets
         for w in w_choices
             Pw, pw = w.map
             W, w0 = w.condition
@@ -182,6 +169,12 @@ function get_C_C0_nullity_wKk(rgm::SteadyStateRegime; remove_h_redundancy::Bool=
     return vcat(residual[kept, :], Dx * H + Dk), vcat(bias[kept], Dx * h + d), length(kept)
 end
 
+function _regime_C_C0_nullity(rgm::SteadyStateRegime, chart::Symbol)
+    chart in (:auto, :wKk) && return get_C_C0_nullity_wKk(rgm)
+    chart === :xk && return get_C_C0_nullity_xk(rgm)
+    throw(ArgumentError("Steady-state regimes support the :wKk and :xk charts."))
+end
+
 function get_polyhedron(rgm::SteadyStateRegime; chart::Symbol=:wKk, canonicalize::Bool=true)
     log_primes = Dict{Int,Rational{BigInt}}()
     if chart === :wKk
@@ -203,11 +196,12 @@ get_bnc_regime(rgm::SteadyStateRegime; kwargs...) = rgm
 get_bnc_idx(rgm::SteadyStateRegime) = rgm.idx
 get_idx(rgm::SteadyStateRegime) = rgm.idx
 get_bnc_perm(rgm::SteadyStateRegime) = (copy(rgm.w_perm), vcat(rgm.flux_pos, rgm.flux_neg))
-get_fixed_point_perm(rgm::SteadyStateRegime) = get_bnc_perm(rgm)
+get_steady_state_perm(args...) = get_bnc_perm(args...)
 get_perm(rgm::SteadyStateRegime) = get_bnc_perm(rgm)
 get_binding_network(rgm::SteadyStateRegime) = rgm.network.bn
 get_catalysis_network(rgm::SteadyStateRegime) = rgm.network
 is_feasible(::SteadyStateRegime) = true
+ensure_regime_data!(::SteadyStateRegime; affine::Bool=true, conditions::Bool=true) = nothing
 
 function is_asymptotic(rgm::SteadyStateRegime)
     return _steady_open_cell(rgm.C_xk, zeros(ExactLogExpr, length(rgm.C0_xk)),
@@ -215,19 +209,42 @@ function is_asymptotic(rgm::SteadyStateRegime)
 end
 
 function _steady_regime_catalog(model::Bnc)
-    ensure_bnc_regimes!(model)
-    return model.BncRegimes::Vector{SteadyStateRegime}
+    return _with_regime_cache_lock(model) do
+        if isnothing(model.steady_state_regimes)
+            model.steady_state_regimes = _steady_state_regimes(get_catalysis_network(model))
+        end
+        return model.steady_state_regimes
+    end
 end
 
-"""Return the physical steady-state regime with this catalog ID, independently of `qcat`."""
+"""Build and cache the physical steady-state dominance catalog."""
+function match_regimes!(model::Bnc)
+    _steady_regime_catalog(model)
+    return nothing
+end
+ensure_bnc_regimes!(model::Bnc) = match_regimes!(model)
+
+"""Summarize the cached physical steady-state catalog without forcing construction."""
+function bnc_regime_diagnostics(model::Bnc)
+    return _with_regime_cache_lock(model) do
+        catalog = model.steady_state_regimes
+        initialized = !isnothing(catalog)
+        n_regimes = initialized ? length(catalog) : 0
+        n_singular = initialized ? count(is_singular, catalog) : 0
+        return (; initialized, n_regimes, n_feasible=n_regimes, n_infeasible=0,
+                n_singular, n_nonsingular=n_regimes - n_singular)
+    end
+end
+
+"""Return the physical steady-state regime with this catalog ID."""
 get_steady_state_regime(model::Bnc, id::Integer) = _steady_regime_catalog(model)[id]
 
 """
     get_steady_state_regimes(model[, ids]; stability=nothing, kwargs...)
 
 List the physical regimes of the conserved totals and selected flux balances.
-Supplying `qcat` leaves this catalog and its numbering unchanged. Pass
-`stability=:stable`, `:unstable`, or `:unknown` to filter by the regime certificate.
+
+Pass `stability=:stable`, `:unstable`, or `:unknown` to filter by the regime certificate.
 """
 function get_steady_state_regimes(model::Bnc, ids::Union{Nothing,AbstractVector{<:Integer}}=nothing; kwargs...)
     catalog = _steady_regime_catalog(model)

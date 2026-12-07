@@ -31,22 +31,14 @@ catalytic = Bnc(
     x_sym=[:S,:P,:E,:C1,:C2],q_sym=[:qS,:qP,:qE],K_sym=[:K1,:K2])
 update_catalysis!(catalytic;
     Γ=[1 -1;-1 1],Π=[1 0;0 1],x_picked=[:C1,:C2],q_picked=[:qP,:qS],
-    qcat=[:qP],w_sym=[:qTS],k_sym=[:k1,:k2])
-root_figure, root_axis, root_data = plot_qcat_slice_with_flux(catalytic;
-    wKk=[0.0,-1.0,-1.0,-1.0,0.0,0.0],ranges=(-2.0,-0.01),n=64,chart=:x)
-root_axis.xlabel = "log10(qP)"
-root_axis.ylabel = "scaled dqP/dt"
-@assert !isempty(root_data.fixed_points)
-for point in root_data.fixed_points
-    qP = exp10(point.logqcat[1])
-    logqK = [log10(qP),0.0,-1.0,-1.0,-1.0]
-    logx = qK2x(catalytic,logqK;input=:log,output=:log)
-    x = exp10.(logx)
-    @assert maximum(abs.(qK2x_residual(catalytic,logx,logqK;input=:log))) < 1e-7
-    @assert abs(x[4]-x[5]) < 1e-6 # k1=k2=1, so dqP/dt=C1-C2
-end
-save(joinpath(output_directory,"catalysis_flux_roots.png"),root_figure)
+    w_sym=[:qTS],k_sym=[:k1,:k2])
+regime_figure, regime_axis, regime_data = plot_bnc_regime_partition(catalytic;
+    axes=[:K1,:k1], fixed=Dict(:qTS=>0.0,:qE=>-1.0,:K2=>-1.0,:k2=>0.0),
+    ranges=(-2.0,2.0), n=24, chart=:wKk)
+@assert size(regime_data.values) == (24,24) && any(>(0),regime_data.values)
+regime_axis.xlabel = "log10(K1)"
+regime_axis.ylabel = "log10(k1)"
+save(joinpath(output_directory,"catalysis_regimes.png"),regime_figure)
 
 println("saved figures in ",output_directory)
 println("partition values size = ",size(partition_data.values))
-println("numeric finite roots = ",root_data.fixed_points)

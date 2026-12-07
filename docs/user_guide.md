@@ -18,7 +18,7 @@ The main workflows are:
 | Task | Entry point | Scope |
 | --- | --- | --- |
 | Binding equilibrium | `qK2x`, Section 4 | Finite positive equilibrium solve |
-| Binding/catalysis/BNC catalogs | `get_*_regimes`, Sections 5–10 | Dominance approximations and certificates |
+| Binding and physical steady-state catalogs | `get_binding_regimes`, `get_steady_state_regimes`, Sections 5–10 | Dominance approximations and certificates |
 | Extra parameter constraints | `parameter_constraints`, Section 12 | Affine equalities and closed halfspaces in log coordinates |
 | Reusable constrained measures | `analyze_regimes`, `calc_R`, Section 19 | Owned geometry and union/per-region fractions |
 | One-input path types | `SIMOPaths`, Section 15 | Binding `qK` candidates and common-slice conditions |
@@ -28,10 +28,10 @@ Jump to [model/coordinate conventions](#3-coordinate-and-symbol-order),
 [finite solving and derivatives](#4-converting-between-x-and-qk),
 [assignment and all closures](#6-assigning-points-to-regimes),
 [catalytic matrix definitions](#9-adding-catalysis),
-[BNC formulas and certificates](#10-catalysis-and-bnc-regimes),
-[control](#11-linear-bnc-control-and-responsiveness),
-[constraints](#12-constrained-multistability-and-r-index),
-[dynamics and finite roots](#13-catalysis-and-adaptation-simulations),
+[steady-state matching](#10-physical-steady-state-regimes),
+[migration](#11-migrating-catalytic-models),
+[constraints](#12-parameter-constraints-and-coverage),
+[dynamics and finite roots](#13-physical-catalytic-trajectories),
 [SIMO](#15-simo-workflows), [troubleshooting](#17-common-issues),
 [constrained measures](#19-dominance-labels-and-constrained-analysis), or
 [fiber geometry](#20-fiber-geometry).
@@ -141,8 +141,7 @@ For a two-step network with the weighted total $qS=S+C_1+2C_2$, see
 | `K` | binding constants |
 | `qK` | `[q; K]` |
 | `k` | catalysis rate constants |
-| `qKk` | `[q; K; k]` |
-| `wKk` | reduced BNC coordinates `[w; K; k]` |
+| `wKk` | physical steady-state parameters `[w; K; k]` |
 
 Use symbol helpers instead of hard-coding positions:
 
@@ -154,15 +153,8 @@ iC = locate_sym_x(model, :C)
 iK = locate_sym_qK(model, :K)
 ```
 
-After adding catalysis, use `wKk_sym(model)` for steady-state parameters
-and `q_cat_sym(model)` on a reduced dynamic chart:
-
-```julia
-q_cat_sym(model)
-wKk_sym(model)
-
-iqI = locate_sym_wKk(model, :qI)
-```
+After adding catalysis, `q_symbol(model)` gives the original binding totals.
+Use `wKk_symbol(model)` for the steady-state parameter order.
 
 There are two symbol-helper styles:
 
@@ -472,9 +464,7 @@ get_C_C0_nullity_qK(rgm)
 | Catalog | Graph | Geometry |
 | --- | --- | --- |
 | Binding | `get_regimes_graph!(model)` | `:x`, `:qK` |
-| Component fluxes | `get_catalysis_regimes_graph!(model)` | `:v`, `:xk` |
 | Physical steady states | `steady_state_regime_graph(model)` | Adjacent source cells in realizable $\log(x,v)$ and [their shared facet's parameter image](#shared-facets-and-parameter-coverage) in $\log(w,K,k)$ |
-| Matched dynamic regimes | `dynamic_regime_graph(model)` | `:xk`, `:qKk`, `:wKk` for the explicit `qcat` chart |
 
 Build the binding regime graph:
 
@@ -545,7 +535,6 @@ contracts. These are the specific signatures shown; overloads can differ.
 | `plot_binding_regime_partition(model;axes,fixed)` | `(figure,axis,data)` | `data.axes`, `data.ranges`, `data.values`; binding IDs on the sampled grid |
 | `plot_bnc_regime_partition(model;axes,fixed)` | `(figure,axis,data)` | Physical steady-state IDs, with `0` where no qualifying regime was assigned |
 | `SIMO_plot(binding,fixed_log,:qS)` | `(figure,axis)` | Finite binding input sweep and optional dominance overlays |
-| `plot_qcat_slice_with_flux(model;wKk,ranges)` | `(figure,axis,data)` | `data.ranges`, `.values`, `.flux`, `.feasible`, `.fixed_points`; [finite-root interpretation](#finite-catalytic-roots-on-a-slice) |
 | `plot_polyhedron_slices(polys;fixed_idx,fixed_value)` | `(figure,axis)` | Lower-level grid rendering of polyhedral slices; fixing/eliminating coordinates must leave three dimensions |
 
 For the SIMO signature, `fixed_log` follows `qK_symbol(paths)` after removing
@@ -590,9 +579,7 @@ draw_graph(graph; chart=:x)                   # deficient interfaces are dashed
 draw_graph(graph; chart=:x, asymptotic=true)  # hide those interfaces
 ```
 
-`edge_recession_geometry` defaults to binding `:x`, catalysis `:v`, or BNC
-`:xk` native dominance geometry. It precedes catalytic balance and rejects
-projected parameter charts such as `:qK` or `:wKk`. Endpoint facet kinds can
+`edge_recession_geometry` uses the binding graph’s native `:x` geometry. Endpoint facet kinds can
 agree or give `:mixed`. Plot styling uses the actual common interface's
 `interface_full_recession`, rather than either endpoint's kind alone.
 `edge_linestyle` overrides the default presentation. Supplied edge label/style
@@ -638,7 +625,6 @@ update_catalysis!(
     Π = Pi,
     x_picked = [:C1, :C2],
     q_picked = [:qP, :qS],
-    qcat = [:qP],
     k_sym = [:k1, :k2],
     w_sym = [:qTS],
 )
@@ -658,7 +644,6 @@ $$
 | `x_picked` | Species selectors in `Π` column order | Omit only when `Π` already has `model.n` columns |
 | `Γ` | One row per specified total, one column per flux | Positive entries produce the corresponding total and negative entries consume it |
 | `q_picked` | Totals naming the rows of `Γ` in order | Omit when all totals occur in binding-total order |
-| `qcat` | Ordered independent totals for reduced dynamics | Optional for steady-state analysis and full physical trajectories. Supply independent totals spanning the active changes for reduced trajectories and linear control |
 | `active_fluxes` | Original flux indices or names | Defaults to all fluxes. An empty list disables all catalytic fluxes |
 | `F` | `nflux × nrate` | Independent log rates to per-flux log prefactors; default identity |
 | `F0` | Length `nflux` | Log10 prefactor offsets; default zero |
@@ -673,28 +658,22 @@ rate constants must have units consistent with their monomials.
 
 For this example, $v_1=k_1C_1$, $v_2=k_2C_2$,
 $\dot qP=v_1-v_2$, and $\dot qS=-v_1+v_2$.
-The newly conserved total is $qTS=qS+qP$. Attachment reduces the dynamic
-coordinate to `qP` and carries `qE` along with `qTS`:
+The newly conserved total is $qTS=qS+qP$. The unaffected total $qE$ is
+also conserved. The original binding totals retain their order.
 
 ```julia
-q_symbol(model)     # [:qP,:qTS,:qE]
-q_cat_symbol(model) # [:qP]
-w_symbol(model)     # [:qTS,:qE]
-wKk_symbol(model)   # [:qTS,:qE,:K1,:K2,:k1,:k2]
-show_conservation(model)
-show_reduced_catalysis_dynamics(model)
+q_symbol(model)    # [:qS,:qP,:qE]
+w_symbol(model)    # [:qTS,:qE]
+wKk_symbol(model)  # [:qTS,:qE,:K1,:K2,:k1,:k2]
+show_catalysis_dynamics(model)  # derivatives in original total order
 ```
-
-Thus `w_sym=[:qTS]` does not mean that `w` has only one coordinate. The
-constructor may reorder and replace total rows. Always inspect the resulting
-symbols/equations before preparing numerical vectors; preserve the domain
-`0<qP<qTS` for finite binding states in this example.
 
 ### Steady-state flux selection
 
 `get_steady_state_regimes(model)` uses only the conserved totals `w` and physical flux
-balances. The same catalog and IDs apply for the same active fluxes whether
-or not a reduced dynamic chart is selected with `qcat`. The model balances
+balances. `active_fluxes` selects the catalytic reactions. Omit it to use
+every flux, or give original flux names or input column indices. Reported
+flux winners retain their original `Γ` column numbers. The model balances
 every nonzero row of the selected flux columns, including dependent rows,
 after choosing the dominant positive and negative terms. A row with terms
 of only one sign rules out a positive steady state. The catalog lists only
@@ -747,11 +726,8 @@ coverage = calc_R(fold_model; regimes=cells, box=([-1.0], [1.0]), method=:determ
 coverage.R  # 0.5
 ```
 
-On catalytic models, `calc_R(model)` uses the physical steady-state catalog,
-including when `qcat` supplies a dynamic chart. With both catalogs, identify
-the catalog when passing integer IDs, for example
-`calc_R(model; catalog=:steady_state, regimes=[1])`. Use `catalog=:dynamic`
-for the matched dynamic catalog. Regime objects carry their own catalog.
+On catalytic models, `calc_R(model)` uses the physical steady-state catalog.
+Select a subset with regime objects or their integer catalog IDs.
 
 Box axes follow `wKk_symbol(model)` for unconstrained parameters. With external
 constraints the denominator is the allowed region in the chosen coordinates.
@@ -789,9 +765,7 @@ all four rates equal to 1 and $K=10^{-3}$, the steady state is
 $(X,Y,C)=(1,1,1000)$.
 
 Use `finite_steady_states` at specified `w,K,k` to compute an individual
-root's physical Jacobian and eigenvalues. The older `is_dstable` tests the
-`H_bd` matrix of a matched dynamic chart. Its input is a `BncRegime` from
-`get_dynamic_regimes`.
+root's physical Jacobian and eigenvalues.
 
 ### Shared rates and numerical parameter changes
 
@@ -805,16 +779,14 @@ shared_rate = Bnc(
     x_sym=[:S,:P,:E,:C1,:C2], q_sym=[:qS,:qP,:qE], K_sym=[:K1,:K2],
 )
 update_catalysis!(shared_rate;
-    Γ=Gamma, Π=Pi, x_picked=[:C1,:C2], q_picked=[:qP,:qS], qcat=[:qP],
+    Γ=Gamma, Π=Pi, x_picked=[:C1,:C2], q_picked=[:qP,:qS],
     F=reshape([1,1],2,1), F0=[log10(2),0], k_sym=[:k],
     w_sym=[:qTS],
 )
 ```
 
 Attaching or replacing catalysis interprets `q_picked` and the rows of `Γ`
-in the original binding totals. Inspect `q_symbol(physical_binding(model))`
-for their order, including on a reduced model. Use this view for queries and
-solves. Call `update_catalysis!` on the parent model to change its definition.
+in the original binding totals. Inspect `q_symbol(model)` for their order.
 `F0` is always a log10 offset. Here `F` has shape `(2,1)`, `k_symbol(shared_rate)`
 has one entry, and each flux still has its own per-flux prefactor.
 
@@ -832,459 +804,43 @@ Successful structural updates invalidate old catalogs and `RegimeAnalysis`
 objects. A rejected update restores the previous definition. Do not update a
 model concurrently with enumeration or reads.
 
-## 10. Catalysis and BNC Regimes
+## 10. Physical steady-state regimes
 
-For physical steady states use `get_steady_state_regimes(model)` and fetch a catalog
-entry by `get_steady_state_regime(model, idx)`. Section 9 gives a [runnable
-example](#steady-state-flux-selection). For parameter-domain geometry use
-`get_polyhedron(r; chart=:wKk)`, including at singular regimes.
-
-### Dynamic matched regimes and component flux regimes
-
-An explicit `qcat` also provides the matched binding and catalytic charts
-used by the control, graph, and D-stability APIs. Their IDs are specific
-to this dynamic catalog. For example, with the Section 9 model:
+`get_steady_state_regimes(model)` enumerates the catalog and
+`get_steady_state_regime(model, id)` fetches an entry by its physical ID.
+To find every branch covering a point, pass base-10 logarithms in
+`wKk_symbol(model)` order.
 
 ```julia
-cat_rgms = get_catalysis_regimes(model)
-balance_rows = balance_equality_count(first(cat_rgms))
-cat_graph = get_catalysis_regimes_graph!(model)
-dynamic_rgms = get_dynamic_regimes(model)
-bnc_rgm = first(dynamic_rgms)
-bnc_rgm = get_dynamic_regime(model, get_idx(bnc_rgm))
-```
-
-`balance_equality_count` counts the steady-state balance equalities of the
-component flux regime. To select a matched pair by its component indices,
-use `get_dynamic_regime(model, bind_idx, cat_idx)`.
-`get_dynamic_regime_index(model, bind_idx, cat_idx)` returns its integer ID,
-which is also the vertex number in `dynamic_regime_graph(model)`.
-
-Access component regimes:
-
-```julia
-bind_rgm = get_binding_regime(bnc_rgm)
-cat_rgm = get_catalysis_regime(bnc_rgm)
-```
-
-Filter BNC regimes:
-
-```julia
-feasible = get_dynamic_regimes(model; feasible=true)
-all_bnc = get_dynamic_regimes(model; feasible=nothing)
-regular = get_dynamic_regimes(model; singular=false)
-stable = get_dynamic_regimes(model; stable=true)
-```
-
-For BNC regimes, `singular=false` refers to the BNC regime nullity `rgm.nlt`.
-It does not guarantee that the underlying binding regime has an exact binding
-derivative.  Use `hbd_source(bnc_rgm)` when derivative provenance matters.
-
-Check the D-stability certificate:
-
-```julia
-is_dstable(bnc_rgm)
-stability_code(bnc_rgm)
-```
-
-`is_dstable` and the lower-level `judge_dstable` return `true`, `false`, or
-`missing`. For a `BncRegime`, `true` certifies D-stability of `H_bd`, `false`
-means that `H_bd` is not D-stable, and `missing` means that no certificate was
-obtained. A negative result does not imply instability throughout the regime
-or for every parameter point in it. The cached field is
-`bnc_rgm.is_dstable`; `nothing` means that the query has not yet been computed.
-
-The former `is_stable(...)` query and `bnc_rgm.is_stable` property remain as
-deprecated forwarding aliases. `judge_stability!`, `stability_code`, and the
-`stable=` regime filter retain their names and refer to this D-stability
-classification. `stability_code` is the explicit legacy numeric view (`1`,
-`-1`, or `0`); `stable=false` selects negative certificates, while
-`stable=nothing` also keeps undetermined results.
-
-For a pure `BindRegime`, `is_dstable` returns `true` as a binding-only
-compatibility convention. This result cannot be used to infer stability of
-catalysis attached to the binding regime. `BncLinearControlModel.stable` instead reports
-Hurwitz stability of its specific linear state matrix, and finite steady-state
-root stability labels describe the individual roots.
-
-BNC condition getters:
-
-```julia
-get_C_C0_nullity_qKk(bnc_rgm)
-get_C_C0_nullity_wKk(bnc_rgm)
-get_C_C0_xk(bnc_rgm)
-```
-
-The two `get_C_C0_nullity_*` getters return `(C,C0,nullity)`:
-with `z=logqKk` or `logwKk`,
-the first `nullity` rows satisfy `C*z+C0 == 0`; remaining rows satisfy
-`C*z+C0 >= 0`. If `m` rows are returned, `C0` has length `m`, and `C` has
-`length(qKk_symbol(model))` or `length(wKk_symbol(model))` columns respectively.
-Use `condition_contains(C,C0,nullity,z;tol=1e-8)` to check both types of row.
-`get_C_C0_xk` instead returns `(C,C0)`; for an equality-first tuple in the
-native chart use `get_C_C0_nullity_xk`.
-
-BNC affine maps:
-
-```julia
-get_affine_wKk2x(bnc_rgm)
-get_affine_wKk2xk(bnc_rgm)
-get_affine_wKk2v(bnc_rgm)
-get_affine_wKk2qcat(bnc_rgm)
-```
-
-For a regular regime, each returns `(A,b)` for `output_log=A*logwKk+b`:
-
-```julia
-logwKk = [0.0,-1.0,-1.0,-1.0,0.0,0.0]
-regular_id = assign_dynamic_regime_wKk(model,logwKk;max_nullity=0)
-regular_rgm = get_dynamic_regime(model,regular_id)
-H, H0 = get_affine_wKk2x(regular_rgm)
-size(H) # (model.n, length(wKk_symbol(model))); (5,6) in this example
-predicted_logx = H*logwKk + H0
-```
-
-Species rows follow `x_symbol(model)` and parameter columns follow
-`wKk_symbol(model)`. `get_affine_wKk2xk` appends independent rate rows;
-its output order is `vcat(x_symbol(model),k_symbol(model))`.
-`get_affine_wKk2v` has `length(v_symbol(model))` output rows, and
-`get_affine_wKk2qcat` has `length(q_cat_symbol(model))` output rows. Every map
-has `length(wKk_symbol(model))` input columns. The chosen parameter point must
-also satisfy the regime's conditions before its formula is used as a local
-approximation.
-
-Obtain the steady-state flux approximation directly:
-
-```julia
-Hv, hv = get_affine_wKk2v(regular_rgm)
-size(Hv) # (2,6)
-predicted_logv = Hv*logwKk + hv
-```
-
-The map composes the species-and-rate map with the physical catalytic law.
-The same calculation can be written with public maps to inspect or verify
-the result:
-
-```julia
-A, a = get_affine_wKk2xk(regular_rgm)
-Z, z = get_affine_xk2v(get_catalysis_regime(regular_rgm))
-Hv_composed, hv_composed = Z*A, Z*a + z
-```
-
-Let $n_x$, $n_k$, $n_v$, and $n_p$ be the numbers of species, independent
-rates, fluxes, and `wKk` coordinates. Then `A` has shape
-$(n_x+n_k)\times n_p$, `Z` has shape $n_v\times(n_x+n_k)$, and `Hv` has
-shape $n_v\times n_p$. In particular, shared rates can give $n_k\ne n_v$.
-Writing `H,H0 = get_affine_wKk2x(regular_rgm)` and letting the
-$n_k\times n_p$ matrix $S_k$ select the independent rate coordinates
-from `logwKk`, the same formula is
-
-$$
-H_v=\Pi H+F S_k,\qquad h_v=\Pi H_0+F_0.
-$$
-
-Here $\Pi$ acts on the full species order; the constructor expands any
-`x_picked` selection into that order. Rate dependence is already included
-in the `wKk` input coordinates.
-
-The [complete catalytic script](examples/catalysis_steady_state.jl) checks
-the physical regime balance using
-`logv1=logC1+logk1` and
-`logv2=logC2+logk2` at a nonzero parameter vector.
-
-These are finite affine state and flux maps for regular regimes. At nullity one,
-`get_affine_wKk2x` returns oriented rank-one compatibility/directional data,
-not a finite species solution. A source facet transverse to the free species
-direction maps to the singular compatibility support; its intercept and
-explicit rate terms must not be added again as though this were an inverse.
-The [affine-interface derivation](affine_edge_projection.md) explains the
-corresponding binding and BNC formulas, including cases without a valid
-single-hyperplane parameter interface.
-
-BNC graph conversion prefers a regular endpoint. When only nullity-one
-conversion is available, it checks transversality in the inner species map
-and requires a nonzero physical parameter normal. If those checks fail,
-the native `:xk` edge remains available and the `:wKk` slot is absent;
-the graph does not substitute a general lower-dimensional projection.
-A hyperplane obtained only from singular endpoints describes compatibility
-support and does not establish an oriented crossing along a parameter scan.
-
-The local binding derivative used in BNC dynamics is:
-
-```julia
-get_H_bd(bnc_rgm)
-```
-
-To inspect whether this derivative came from an exact regime derivative or a
-numerical binding derivative:
-
-```julia
-info = get_H_bd_info(bnc_rgm)
-info.H
-info.source
-hbd_source(bnc_rgm)
-```
-
-`info.H` has one row and column per dynamic `qcat` coordinate, and
-`info.binding_nullity` reports the underlying binding regime's nullity.
-The provenance tags are:
-
-| `info.source` | Meaning | Interpretation |
-| --- | --- | --- |
-| `:exact_regime_derivative` | Derivative of a regular binding regime's affine dominance map | Exact for that regime approximation; differs from the finite equilibrium Jacobian in general |
-| `:numerical_binding_derivative` | Finite numerical binding derivative at a representative state of a singular binding regime | Representative derivative data; does not by itself establish a unique finite inverse or an asymptotic stability theorem |
-
-For a derivative at a specific finite operating point, use `logder_x_qK` from
-Section 4 rather than interpreting a provenance tag as a finite-state solve.
-
-To find every regime covering a parameter point, pass base-10 logarithms in
-`wKk_symbol(model)` order. On the Section 9 model, `z` below fixes all
-physical totals, binding constants and rates in that vector to one.
-
-```julia
-z = zeros(length(wKk_symbol(model)))
+z = zeros(length(wKk_symbol(model)))  # all linear parameters equal 1
 cells = matching_steady_state_regimes(model; logwKk=z)
-matched = matching_dynamic_regimes(model; logwKk=z)  # requires qcat
-get_idx.(cells), get_idx.(matched)                    # IDs within each catalog
+get_idx.(cells)
 ```
 
-Each query returns objects in catalog order. It includes boundary ties and
-lower-dimensional supports by default and returns an empty vector when no
-closure qualifies. To select one representative ID, use
-`assign_bnc_regime_wKk` for the physical catalog or `assign_dynamic_regime_wKk`
-for the dynamic catalog. Those helpers return the first qualifying ID or `0`.
+Matching includes boundary ties and lower-dimensional supports, in catalog
+order. For a rounded floating-point query near a boundary, pass an explicit
+`tol`. Inspect `get_polyhedron(cell; chart=:wKk)` or `show_condition_wKk(cell)`.
+For a regular cell, `H, h = get_affine_wKk2x(cell)` gives the species
+approximation `logx = H*z + h`. Singular branches can be inspected through
+their conditions. The [fold example](#shared-facets-and-parameter-coverage)
+compares branch membership with actual finite roots.
 
-Plot a BNC partition:
+## 11. Migrating catalytic models
 
-```julia
-bnc_figure, bnc_axis, bnc_data = plot_bnc_regime_partition(
-    model;
-    axes = [:K1, :k1],
-    fixed = Dict(:qTS => 0.0, :qE => 0.0, :K2 => 0.0, :k2 => 0.0),
-    ranges = (-4.0, 4.0),
-    n = 100,
-    chart = :wKk,
-)
-```
+Remove `qcat` from the constructor and `update_catalysis!`. Keep `q_picked`
+when it names the input rows of `Γ` and `x_picked` when it names the species
+columns of `Π`. To replace an old matched-catalog ID, query the physical
+catalog at the original `logwKk` point, inspect `dominance_labels`, and
+use the returned physical IDs for `steady_state_regime_graph` and `calc_R`.
 
-These `fixed` values and `ranges` are logarithmic: `:qE=>0.0` fixes `qE=1`.
-Fix every coordinate not listed in `axes` explicitly for a reproducible slice.
-The return is `(figure,axis,data)`; `data.axes` gives selected `wKk` indices,
-`data.ranges` the sampled axes, and `data.values` the physical catalog IDs on the
-grid (`100×100` here). A zero ID means no qualifying regime was assigned at
-that grid point, rather than a proof that no finite steady state exists.
+Start trajectories with physical species `x0` or original totals `q0` in
+linear units. For finite local stability, inspect each root obtained from
+`finite_steady_states`. For strong dominance, use `regime_stability`.
 
-## 11. Linear BNC Control and Responsiveness
+## 12. Parameter constraints and coverage
 
-For a matched regime obtained with `get_dynamic_regime` or
-`get_dynamic_regimes`, build the local linearized control model in `log(q_cat)`
-coordinates:
-
-```julia
-ctrl = linear_control_model(
-    bnc_rgm;
-    input = :all,      # symbols from wKk_symbol(model), or one symbol
-    output = :x,       # :x, :qcat, or one output symbol
-)
-```
-
-This is the standard state-space form:
-
-```text
-d state / dt = A * state + B * input
-output       = C * state + D * input
-```
-
-Here `state` is $\delta\log_{10}q_{cat}$, `input` is the selected
-$\delta\log_{10}(w,K,k)$ coordinates, and `output` is the selected
-$\delta\log_{10}x$ or $\delta\log_{10}q_{cat}$. Unselected input coordinates
-are held fixed. A 1% physical parameter increase has input amplitude
-`log10(1.01)`; the linear model describes local perturbations, without the
-operating-point offsets of the affine steady-state map.
-
-With `s` dynamic states, `i` selected inputs, and `o` selected outputs,
-`A`, `B`, `C`, `D` have shapes `(s,s)`, `(s,i)`, `(o,s)`, `(o,i)`.
-State order follows `q_cat_symbol(model)`; input and output orders are stored
-in `ctrl.input` and `ctrl.output`.
-
-The default `timescale=:identity` gives normalized dynamics with `A=H_bd`.
-It does not infer physical time from a finite operating point. For a supplied
-positive vector `timescale=tau` in state order, both `A` and `B` are divided
-row by row:
-
-$$
-A(\tau)=\operatorname{diag}(1/\tau)A(1),\qquad
-B(\tau)=\operatorname{diag}(1/\tau)B(1).
-$$
-
-`C` and `D` are unchanged. Thus `timescale=fill(2.0,s)` halves `A` and `B`
-and preserves the dynamic DC gain. Choosing physical time constants requires
-external calibration; use the finite trajectory API for responses with
-specified physical concentrations and rate constants. The
-[control example](examples/linear_control.jl) checks reciprocal scaling,
-dimensions, DC gain, and the Gramian equation.
-
-In control terminology, `A` is the state/system matrix, `B` is the input/control
-matrix, `C` is the output/observation matrix, and `D` is the direct-feedthrough
-matrix. The model also stores symbol order metadata so the rows and columns can
-be interpreted safely:
-
-```julia
-ctrl.A
-ctrl.B
-ctrl.C
-ctrl.D
-ctrl.eigvals
-ctrl.stable
-ctrl.input
-ctrl.output
-ctrl.hbd_source
-```
-
-Use `control_metrics` when you want a named tuple:
-
-```julia
-metrics = control_metrics(bnc_rgm; input=:all, output=:qcat)
-metrics.A
-metrics.eigvals
-```
-
-Common regime-level control summaries:
-
-```julia
-controllability_matrix(ctrl)
-output_controllability_matrix(ctrl)
-output_controllability_row(ctrl)
-markov_coefficients(ctrl)
-steady_state_gain(ctrl)
-```
-
-`steady_state_gain(ctrl)` is the dynamic DC gain `D - C * (A \ B)`. If you need
-the exact affine steady-state coefficient from the regime map, use:
-
-```julia
-affine_steady_state_gain(ctrl)
-dynamic_steady_state_gain(ctrl)
-```
-
-For stable `A`, compute the infinite-horizon controllability Gramian:
-
-```julia
-W = controllability_gramian(ctrl)
-E = output_energy(ctrl; include_direct=true)
-```
-
-Steady-state invariance and responsiveness helpers return diagnostic named
-tuples:
-
-```julia
-inv = steady_state_invariance(ctrl; standard=:affine, atol=1e-8)
-inv.invariant
-inv.residual
-
-dc_inv = steady_state_invariance(ctrl; standard=:dynamic_dc_gain, atol=1e-8)
-
-resp = input_responsiveness(
-    bnc_rgm;
-    input = first(wKk_symbol(model)),
-    output = first(x_symbol(model)),
-    standard = :output_controllability,
-    threshold = 1e-8,
-)
-resp.responsive
-resp.score
-```
-
-Supported responsiveness standards are:
-
-- `:direct_feedthrough`, the direct `D` matrix term;
-- `:direct_flux`, a signed input-drive score that requires explicit
-  `positive_flux` and optional `negative_flux` terms;
-- `:output_controllability`,
-- `:output_reachability`, with `direction=:any`, `:positive`, or `:negative`;
-- `:gramian`, with `threshold_scale=:energy` or `:amplitude`;
-- `:steady_state_gain`, the dynamic DC-gain magnitude.
-
-For a report-specific flux-drive standard, pass the positive and negative terms
-explicitly. The package does not infer circuit-specific biology from names such
-as `C1` and `C2`:
-
-```julia
-drive = input_drive(
-    bnc_rgm;
-    input = :qI,
-    positive = :C1,
-    negative = :C2,
-    target_space = :x,
-    direction = :positive,
-)
-
-flux_resp = input_responsiveness(
-    bnc_rgm;
-    input = :qI,
-    output = :qAstar,
-    standard = :direct_flux,
-    positive_flux = :C1,
-    negative_flux = :C2,
-    direction = :positive,
-    threshold = 0.1,
-)
-```
-
-For signed reachability, use:
-
-```julia
-input_responsiveness(
-    bnc_rgm;
-    input = :qI,
-    output = :Astar,
-    standard = :output_reachability,
-    direction = :positive,
-    threshold = 0.1,
-)
-```
-
-For Gramian-based output energy, `threshold_scale=:amplitude` compares output
-energy against `threshold^2`, while `threshold_scale=:energy` compares directly:
-
-```julia
-input_responsiveness(
-    bnc_rgm;
-    input = :qI,
-    output = :Astar,
-    standard = :gramian,
-    threshold = 0.1,
-    threshold_scale = :amplitude,
-    include_direct = true,
-)
-```
-
-For batch comparisons across regimes and outputs:
-
-```julia
-rows = compare_input_responsiveness(
-    get_dynamic_regimes(model; stable=true);
-    input = first(wKk_symbol(model)),
-    outputs = (first(x_symbol(model)), first(q_cat_symbol(model))),
-    standards = (:direct_feedthrough, :output_controllability),
-    threshold = 1e-8,
-)
-```
-
-## 12. Constrained Multistability and R-Index
-
-Analysis-time parameter constraints let you study regime feasibility, overlap
-of D-stability-certified regimes, and R-index inside a constrained parameter
-family. Catalytic constrained analyses in this section use the dynamic
-matched catalog with explicit `qcat`. The retained `stable=`
-keywords, `stable_regime_intersections` name, and `stable_*` summary fields use
-the D-stability certificate described in Section 10.
-
-`parameter_coordinates` and `analyze_regimes` choose default coordinates by object:
-
-- binding-only models and `BindRegime` objects use `coordinates=:qK`;
-- models with catalysis, `CatalysisRegime`, and `BncRegime` objects use
-  `coordinates=:wKk`.
+Use `coordinates=:wKk` for catalytic parameters or `coordinates=:qK` for
+binding totals and constants.
 
 For constrained R-index work, it is useful to separate two concepts:
 
@@ -1292,21 +848,14 @@ For constrained R-index work, it is useful to separate two concepts:
    by new reduced coordinates;
 2. constraints in those reduced coordinates.
 
-For example, several original parameters can be identified with one biological
-parameter:
+For the Section 9 model, identify the two original binding constants with one
+independent parameter. The same approach can group several rates.
 
 ```julia
 coordinates = parameter_coordinates(
     model;
     coordinates = :wKk,
-    map = Dict(
-        :γ1 => :loss,
-        :γ2 => :loss,
-        :δ1 => :loss,
-        :δ2 => :loss,
-        :β1 => :beta,
-        :β2 => :beta,
-    ),
+    map = Dict(:K1 => :K, :K2 => :K),
 )
 ```
 
@@ -1322,10 +871,7 @@ The same identification can be written by groups:
 coordinates = parameter_coordinates(
     model;
     coordinates = :wKk,
-    groups = Dict(
-        :loss => [:γ1, :γ2, :δ1, :δ2],
-        :beta => [:β1, :β2],
-    ),
+    groups = Dict(:K => [:K1, :K2]),
 )
 ```
 
@@ -1337,7 +883,7 @@ coordinates = parameter_coordinates(
     coordinates = :wKk,
     F = F,
     F0 = F0,
-    reduced_symbols = [:loss, :beta, :K],
+    reduced_symbols = independent_names,
 )
 ```
 
@@ -1382,7 +928,7 @@ Convenience symbolic constraints are also supported:
 constraints = parameter_constraints(
     model;
     equalities = [:k1 => :k2],
-    inequalities = [(:K1, :<, :Kp1), (:K2, :<, :Kp2)],
+    inequalities = [(:qE, :<, :qTS)],
 )
 ```
 
@@ -1406,7 +952,7 @@ default:
 ```julia
 constraints = parameter_constraints(
     coordinates;
-    inequalities = [(:K, :<, :Kp)],
+    inequalities = [(:qE, :<, :qTS)],
 )
 ```
 
@@ -1416,7 +962,7 @@ through the coordinate map, use `symbols=:original`:
 ```julia
 constraints = parameter_constraints(
     coordinates;
-    inequalities = [(:K1, :<, :Kp1), (:K2, :<, :Kp2)],
+    inequalities = [(:qE, :<, :qTS)],
     symbols = :original,
 )
 ```
@@ -1430,7 +976,7 @@ constraints = parameter_constraints(
     model;
     coordinates = :wKk,
     map = Dict(:K1 => :K, :K2 => :K),
-    inequalities = [(:K1, :<, :Kp1), (:K2, :<, :Kp2)],
+    inequalities = [(:qE, :<, :qTS)],
 )
 ```
 
@@ -1446,223 +992,23 @@ as closed user halfspaces for normalized support calculations. They are ordinary
 analysis bounds, not selected regime-dominance comparisons, and therefore do
 not participate in the regime strictness test.
 
-Restrict regimes under the constraints:
+Pass a subset and its constraints to the physical coverage calculation.
 
 ```julia
-restricted = restrict_regimes(
-    get_dynamic_regimes(model; feasible=nothing),
-    constraints;
-    stable = true,
-    singular = false,
-    feasible = true,
-    full_dim = true,
-)
+cells = get_steady_state_regimes(model; stability=:stable)
+estimate = calc_R(model; regimes=cells, constraints=constraints)
+estimate.R, estimate.status
 ```
 
-Each entry records feasibility and dimension diagnostics:
+Coverage counts the union of selected parameter images. For a finite uniform
+log box, see [the fold model](#shared-facets-and-parameter-coverage).
 
-```julia
-rr = first(restricted)
-rr.poly
-rr.feasible
-rr.dim
-rr.ambient_dim
-rr.full_dim
-rr.strict_feasible
-rr.strict_asymptotic
-rr.boundary_only
-rr.reason
-```
-
-Feasibility and dimension fields describe the closed region:
-`rr.feasible`, `rr.dim`, `rr.ambient_dim`, and `rr.full_dim` describe the
-intersection of the parent regime closure with the selected parameter coordinates.
-A closure can remain full-dimensional even when the parameter constraints force one selected
-dominance comparison to be tied everywhere. In that case
-`rr.strict_feasible == false`,
-`rr.strict_asymptotic == false`, and `rr.boundary_only == true`.
-
-Strict dominance is checked after the parameter pullback while preserving the
-provenance of the original binding and catalysis dominance rows. Fixed-point
-and balance equalities, user inequalities, and redundant polyhedral rows are
-not made strict. Finite strict dominance requires a point where every selected
-dominance margin is positive. Asymptotic strict dominance additionally requires a
-recession direction where all of those margins grow together.
-`restrict_regime(...; strict_atol=1e-8)` controls the numerical threshold used
-to accept the optimized finite common margin.
-
-`restrict_regimes` defaults to feasible, full-dimensional closed regions.
-Its `feasible` filter applies after restriction. Passing the complete source
-catalog preserves regions with structural dominance ties. Use strict filters
-when the scientific question concerns open dominance cells:
-
-```julia
-weak_closures = restrict_regimes(
-    get_dynamic_regimes(model; feasible=nothing),
-    constraints;
-    full_dim = true,
-    strict_feasible = nothing,
-    strict_asymptotic = nothing,
-)
-
-finite_strict_cells = restrict_regimes(
-    get_dynamic_regimes(model; feasible=nothing),
-    constraints;
-    full_dim = true,
-    strict_feasible = true,
-)
-
-asymptotic_strict_cells = restrict_regimes(
-    get_dynamic_regimes(model; feasible=nothing),
-    constraints;
-    full_dim = true,
-    strict_asymptotic = true,
-)
-```
-
-Find full-dimensional pair intersections of D-stability-certified regimes:
-
-```julia
-pairs = stable_regime_intersections(
-    get_dynamic_regimes(model; feasible=nothing);
-    constraints,
-    full_dim = true,
-)
-```
-
-For a constrained sampling estimate of multistability:
-
-```julia
-profile = multistability_profile(
-    model;
-    constraints,
-    samples = 10_000,
-    sampler = :uniform_box,
-    log_lower = -3.0,
-    log_upper = 3.0,
-    mode = :finite_region,
-)
-```
-
-The denominator is the constraint region: sampling first accepts points that
-satisfy `constraints`, then counts how many D-stability-certified restricted BNC
-regimes contain each accepted point. Boundary-only closures are excluded by
-requiring `strict_feasible=true`.
-
-This example draws uniformly from the `[-3,3]` box in the independent reduced
-logarithmic coordinates, then conditions on the constraints. `log_lower` and
-`log_upper` accept scalars or vectors in
-`constraints.parameter_coordinates.reduced_symbols` order. `samples` is the
-requested number of accepted points; `max_draws` bounds all proposals, so check
-`accepted_samples`, `draws`, and `requested_samples`.
-
-The default `sampler=:gaussian` instead draws independent standard normal
-coordinates; `log_lower`/`log_upper` do not bound that distribution.
-`:finite_region` means affine membership retains offsets; it does not itself
-impose a finite box or imply uniform volume. Under a Gaussian sampler the
-answer is a conditional sampling probability. `calc_R(...;box=...)` in
-Section 19 is the direct API for a finite logarithmic-volume fraction.
-
-Use `mode=:asymptotic_R` for the asymptotic solid-angle R-index convention. This
-strips offsets, selects geometrically asymptotic regions with
-`strict_asymptotic=true`, and samples recession-cone membership:
-
-```julia
-profile = multistability_profile(
-    model;
-    constraints,
-    samples = 500_000,
-    mode = :asymptotic_R,
-)
-```
-
-For report-style summaries, use:
-
-```julia
-summary = multistability_R_index(
-    model;
-    constraints,
-    samples = 500_000,
-)
-```
-
-`multistability_R_index` defaults to `mode=:asymptotic_R` and returns
-`closure_full_dim_regimes`, `full_dim_regimes`,
-`stable_full_dim_regimes`, `pair_intersections`, `stable_count_histogram`,
-`R_exact_stable_count`, `R_atleast_stable_count`,
-`stderr_atleast_stable_count`, `basis_kind`, and `denominator`.
-It also reports `status`, `count_semantics`, `boundary_only_regimes`,
-`nonisolated_regimes`, and `unclassified_R` for regions that do not establish
-isolated steady states through the selected strict regime labels.
-
-These multistability functions count coexisting D-stability-certified regimes
-according to their stated policy. They do not classify every parameter point
-in regimes with negative or undetermined certificates. The geometric `calc_R`
-API in Section 19 instead measures the union of selected supports; an overlap
-contributes once to that union.
-
-`closure_full_dim_regimes` is the clearly named diagnostic count of all feasible
-full-dimensional restricted BNC closures. `full_dim_regimes` is retained as a
-backward-compatible alias for the same closure count. The stable candidate
-counts, pair intersections, and stable-count R-index estimates use the
-mode-appropriate strict filter together with the candidate filter controlled by
-`singular`, which defaults to nonsingular regimes.
-
-Empty `map` or `groups` inputs produce the identity coordinate map. This is
-useful when a script shares one code path across unconstrained and grouped
-parameter families.
-
-Useful fields:
-
-```julia
-profile.mode
-profile.status
-profile.count_semantics
-profile.measure_kind
-profile.denominator
-profile.basis_kind
-profile.stable_count_histogram
-profile.R_exact_stable_count
-profile.R_atleast_stable_count
-profile.max_stable_count
-profile.combination_counts
-profile.pair_table
-profile.unclassified_R
-profile.boundary_only_regimes
-profile.nonisolated_regimes
-```
-
-`stable_count_histogram[k]` records how many accepted samples lie in exactly
-`k` stable regimes. `R_exact_stable_count[k]` is the corresponding probability,
-and `R_atleast_stable_count[k]` is the probability of lying in at least `k`
-stable regimes under `profile.count_semantics`. For a downstream estimate of
-at least two classified stable regimes, preserve an undefined denominator:
-
-```julia
-atleast_two = profile.accepted_samples == 0 ? missing :
-    get(profile.R_atleast_stable_count, 2, 0.0)
-```
-
-Inspect `status` and `unclassified_R` alongside count probabilities. A count of
-zero classified stable regimes can occur in a region covered by boundary-only
-or nonisolated regimes; that count alone does not establish absence of steady
-states. With `singular=nothing`, `count_semantics=:strict_regime_labels` reports
-the explicit regime-label count policy.
-
-`combination_counts` is useful for stable-overlap exploration. If many sampled
-points hit the same combination of stable regimes, that combination is a good
-candidate for a later explicit intersection check.
-
-## 13. Catalysis and Adaptation Simulations
-
-For a complete model, finite steady-state residual, and trajectory with expected
-values, run [catalysis_steady_state.jl](examples/catalysis_steady_state.jl).
+## 13. Physical catalytic trajectories
 
 ### Trajectory interfaces
 
 To integrate in physical coordinates, pass `q0` in the original binding-total
-order or `x0` in species order. `q_symbol(physical_binding(model))` gives that
-total order even when `qcat` supplies a different reduced chart. Inputs are
+order or `x0` in species order. `q_symbol(model)` gives the total order. Inputs are
 in linear concentration units. With `q0`, supply the binding constants `K`;
 with strictly positive `x0`, omitting `K` uses `N*log10.(x0)` as the log
 binding constants. Supplying `K` re-equilibrates the initial totals `L*x0`
@@ -1685,186 +1031,23 @@ immediately re-equilibrates, then catalysis continues from that state.
 adding the same amount to $qP$ would produce the same jump in $qTS=qS+qP$
 and a different immediate response.
 
-For the lower-level species trajectory interface:
+Inspect `traj.diagnostics.successful` and `traj.diagnostics.reached_final_time`
+alongside the saved states. The [complete script](examples/catalysis_steady_state.jl)
+checks the trajectory endpoint against an independently computed finite root.
+
+## 14. Symbolic output
 
 ```julia
-logx0 = fill(-1.0, model.n)
-t, logx_traj = x_traj_cat(
-    model,
-    logx0,
-    (0.0, 100.0);
-    k=ones(length(k_symbol(model))), # positive independent rates, in linear units
-    input=:log,
-    output=:log,
-)
+show_conservation(model)
+show_equilibrium(model)
+cell = first(get_steady_state_regimes(model; singular=false))
+dominance_labels(cell)
+show_condition_xk(cell)
+show_condition_wKk(cell; log_space=false)
+show_expression_x(cell)
 ```
 
-With a selected dynamic chart, reduced qcat dynamics with fixed or time-dependent parameters use
-`simulate_catalysis_trajectory`. It accepts combined `wKk` parameters:
-
-```julia
-logqcat0 = fill(-2.0, length(q_cat_sym(model)))
-logwKk = zeros(length(wKk_sym(model)))
-
-traj = simulate_catalysis_trajectory(
-    model;
-    logqcat0 = logqcat0,
-    logwKk = t -> logwKk,
-    tspan = (0.0, 100.0),
-)
-
-traj.t
-traj.logqcat
-traj.qcat
-traj.diagnostics
-```
-
-`traj.logqcat` and `traj.qcat` are matrices with shape
-`(length(q_cat_symbol(model)), length(traj.t))`. Rows follow the catalytic
-state symbols and columns follow saved times. Check
-`traj.diagnostics.successful` and `traj.diagnostics.reached_final_time`;
-the remaining fields are `retcode`, `t_start`, `t_final`, `t_stop`, `n_saved`,
-and `maxiters`. Select saved times with `saveat`, for example
-`saveat=0.0:5.0:100.0` gives 21 columns over `(0,100)`.
-
-For a discontinuous parameter callback, make the solver stop at the event:
-
-```julia
-p0 = [0.0,-1.0,-1.0,-1.0,0.0,0.0] # current wKk order of Section 9 model
-p1 = copy(p0)
-p1[locate_sym_wKk(model,:k1)] += log10(1.01)
-step_time = 0.005
-step_trajectory = simulate_catalysis_trajectory(model;
-    qcat0=[0.1], logwKk=t -> t < step_time ? p0 : p1,
-    tspan=(0.0,0.01), tstops=[step_time], saveat=0.0:0.001:0.01)
-```
-
-or split `w`, `K`, and reduced `k` blocks:
-
-```julia
-traj = simulate_catalysis_trajectory(
-    model;
-    qcat0 = fill(1e-2, length(q_cat_sym(model))),
-    w = t -> ones(length(w_sym(model))),
-    K = ones(length(K_sym(model))),
-    k = ones(length(k_sym(model))),
-    tspan = (0.0, 100.0),
-    output = :linear,
-)
-```
-
-The lower-level `qcat_traj_cat(model, logqcat0, logwKk, tspan; ...)` remains
-available and returns `(t, states)`, where `states` is a vector of state vectors.
-Use `trajectory_matrix(states)` to convert those states into a matrix with one
-column per saved time point. If its inner `qK -> x` binding solve fails, the
-integration throws; it never substitutes a zero derivative.
-
-Always inspect `traj.diagnostics` for long report-generation runs.  It records
-the SciML `retcode`, whether the solve was successful, whether the saved
-trajectory reached the requested final time, and the `maxiters` limit used by
-the solve.
-
-For a step-response/adaptation workflow, use `simulate_adaptation`. This
-example assumes an adaptation model with input total `:qI` and observed
-species `:Astar`:
-
-```julia
-base = zeros(length(wKk_sym(model)))
-iqI = locate_sym_wKk(model, :qI)
-
-result = simulate_adaptation(
-    model;
-    p = base,
-    input_sym = :qI,
-    logtI = t -> t < 10.0 ? base[iqI] : base[iqI] + log10(2.0),
-    tspan = (0.0, 200.0),
-    tstops = [10.0],
-    observe = :Astar,
-)
-
-result.t
-result.logtI
-result.logobserve
-result.logqcat
-result.diagnostics
-```
-
-The `input_sym` selector permits the total name `:qI`. The historical
-`logtI` keyword and result field retain their API spelling.
-
-`simulate_adaptation` solves the catalysis dynamics and observes either a qcat
-coordinate or an `x` species. Its `diagnostics` field carries the underlying
-trajectory's solver diagnostics, including success and final-time checks.
-When observing an `x` species, it repeatedly
-solves the binding problem along the trajectory.  Always inspect `NaN` values
-in `result.logobserve`; they indicate that the binding solve failed at that
-time point. A successful ODE status does not certify every postprocessed
-species observation.
-
-`x_traj_cat(model,x0,tspan;k,...)` returns `(t,states)` with species vectors;
-`qK_traj_cat(model,qK0,tspan;k,...)` starts from full binding parameters and
-returns full `qK` vectors; `q_traj_cat` returns only total vectors. For these
-functions, `k` is a positive independent-rate vector in `k_symbol(model)`
-order, and `trajectory_matrix(states)` produces coordinate rows by time columns.
-The lower-level `catalysis_logx(model,logx0,tspan;k,...)` always takes log10
-species states and returns a SciML `ODESolution` with `.t`, `.u`, and `.retcode`.
-For fixed or time-dependent `wKk`, prefer `simulate_catalysis_trajectory` and
-its explicit completion diagnostics.
-
-### Finite catalytic roots on a slice
-
-For one or two dynamic totals, the optional plotting helper performs numerical
-root searches as well as drawing the flux slice:
-
-```julia
-using CairoMakie, GraphMakie, ImageFiltering
-# Uses the original two-rate model from Section 9.
-fig, ax, data = plot_qcat_slice_with_flux(model;
-    wKk=[0.0,-1.0,-1.0,-1.0,0.0,0.0],
-    ranges=(-2.0,-0.01), n=64, input_logspace=true, chart=:x)
-data.fixed_points
-```
-
-`wKk` and `ranges` are log10 values in this call. The returned named tuple has
-`ranges`, `values` (binding regime IDs, `0` where unavailable), `flux`,
-`feasible`, and `fixed_points`. The grid arrays have one dimension per `qcat`
-axis. Each `flux` entry is a vector of flux differences scaled by the largest
-flux at that point, so it represents direction and zeros rather than a physical
-flux magnitude. `feasible=false` marks failed/unavailable finite grid states.
-
-Each root record has `.idx`, `.logqcat`, `.stable`, and `.source==:numeric`.
-The finite root's `stable` label comes from a finite-difference Jacobian of the
-log-state dynamics; `missing` means it could not be computed. This differs
-from a regime D-stability certificate. The helper uses one-dimensional
-bracketing and grid/seed-based refinement, without a completeness certificate.
-Increase or change the sampled range and grid resolution when root
-coverage matters, and independently verify physical flux and binding residuals.
-
-The [complete scalar recipe](examples/catalysis_steady_state.jl) does that
-without plotting dependencies and finds `qP≈0.5` at these symmetric parameters.
-For a fixed parameter point, `finite_steady_states` tracks polynomial
-homotopy paths and checks the physical equations. The [three-root
-example](getting_started.md#find-isolated-positive-steady-states) illustrates
-its completeness status and per-root stability.
-
-## 14. Symbolic Output
-
-The symbolic display helpers return equations or inequalities that are useful
-for notebooks and reports:
-
-```julia
-show_condition_qK(rgm; log_space=false)
-show_condition_x(rgm; log_space=false)
-show_expression_x(rgm; log_space=false)
-
-show_condition_qKk(bnc_rgm; kind=:binding)
-show_condition_qKk(bnc_rgm; kind=:catalysis)
-show_expression_qcat(bnc_rgm)
-show_catalysis_dynamics(bnc_rgm)
-```
-
-Use `log_space=false` when you want expressions in ordinary symbolic variables
-rather than log variables.
+For binding regimes, use `show_condition_qK(rgm)` and `show_expression_x(rgm)`.
 
 ## 15. SIMO Workflows
 
@@ -2065,9 +1248,6 @@ get_binding_regimes(model)
 get_binding_indices(model)
 get_binding_perms(model)
 
-get_catalysis_regime(model, idx)
-get_catalysis_regimes(model)
-
 get_steady_state_regime(model, idx)
 get_steady_state_regimes(model)
 ```
@@ -2075,8 +1255,6 @@ get_steady_state_regimes(model)
 Recommended rules:
 
 - Use `get_steady_state_regime` / `get_steady_state_regimes` for physical steady-state regimes.
-- Use `get_dynamic_regime` / `get_dynamic_regimes` for the matched dynamic catalog.
-- Use `get_catalysis_regime` / `get_catalysis_regimes` for catalysis regimes.
 - Use `get_idx.(regimes)` for the integer IDs of a vector of regime objects.
 
 ## 17. Common Issues
@@ -2149,18 +1327,6 @@ If `successful=false` or `reached_final_time=false`, retry with a larger
 `maxiters`, tighter or looser tolerances, or a stiff ODE solver passed through
 `alg`.
 
-### Singular BNC propagation warnings appear during matching
-
-`match_regimes!` may warn about inconsistent singular inner-affine propagation.
-These warnings are confined to singular BNC regimes with `nlt == 1`; they do
-not change nonsingular BNC regimes.  For report scripts that later filter
-`singular=false`, use:
-
-```julia
-match_regimes!(model; warn_singular_propagation=false)
-dynamic_regime_diagnostics(model)
-```
-
 ### `show_expression_x` fails on a singular regime
 
 Check:
@@ -2190,15 +1356,6 @@ assign_regime_qK_index(model, logqK; input=:log, eps=1e-8)
 It does not make physical membership unique. Use the all-closures
 `condition_contains` recipe in [Section 6](#6-assigning-points-to-regimes) when
 boundary memberships are part of the result.
-
-### BNC regimes silently exclude infeasible points
-
-By default, `get_dynamic_regimes(model)` returns feasible matched regimes only.  To inspect
-everything:
-
-```julia
-get_dynamic_regimes(model; feasible=nothing)
-```
 
 ## 18. Complete Small Example
 
@@ -2240,53 +1397,9 @@ flux selection. `show_condition_wKk(r; log_space=false)` displays equalities
 and strict dominance inequalities in linear units. The matching queries use
 closed inequalities, so both neighbors can match a point on their shared wall.
 
-A binding regime selects a dominant species contribution to each conserved
-total. A catalysis regime selects a dominant flux contribution separately for
-the birth and death terms of each dynamic total:
-
-$$
-q_i=\sum_j L_{ij}x_j\simeq L_{i,\rho_i^x}x_{\rho_i^x},\qquad
-\dot q_i=f_i^+-f_i^-,\qquad
-f_i^\pm=\sum_j S_{ij}^\pm v_j\simeq S_{i,\rho_i^\pm}^\pm v_{\rho_i^\pm}.
-$$
-
-Here $S^+_{ij}=\max(S_{ij},0)$ and $S^-_{ij}=\max(-S_{ij},0)$.
-The combined regime retains both the $x\to q$ and $v\to f^\pm$ selections.
-Its conditions can be expressed in different coordinates: `:xk` uses the
-kinetic map $\log v=\Pi\log x+F\log k+F_0$. Coordinate choice does not change
-the selected dominant contributions. Steady-state balance is the additional
-condition $f_i^+=f_i^-$.
-
-```julia
-using BindingAndCatalysis
-
-model = Bnc(
-    N=[1 1 -1], x_sym=[:S, :E, :C], q_sym=[:qS, :qE], K_sym=[:K],
-)
-update_catalysis!(
-    model;
-    Γ=[2 1 -1], q_picked=[:qS], qcat=[:qS],
-    Π=[1 0 0; 0 1 0; 0 0 1],
-    k_sym=[:k1, :k2, :k3],
-    v_sym=[:v1, :v2, :v3],
-)
-rgm = get_dynamic_regime(model, 1, 1)
-labels = dominance_labels(rgm)
-getproperty.(labels.q, :text)
-getproperty.(labels.f_plus, :text)
-getproperty.(labels.f_minus, :text)
-labels.binding_index, labels.catalysis_index
-```
-
-Each label entry provides `target`, `source`, `source_index`, `coefficient`,
-`expression`, and `text`. Expressions retain exact stoichiometric weights;
-the displayed approximation can therefore be `f⁺[1] ≃ 2v1`. The accompanying
-`binding_perm` and `catalysis_perm` are copies of the regime identity vectors.
-Binding-only or catalysis-only regimes have empty groups and `nothing`
-identities for their absent component. Graph node labels show these weighted
-contributions, with the original regime number available as a separate overlay.
-Labels describe a supplied regime; dominance ties can belong to several regime
-closures and do not establish a unique stable state.
+For a binding regime, `dominance_labels(rgm).q` identifies the winning
+species in each binding total. Every label gives the term's coefficient
+and its source species or flux name.
 
 ### Parameter coordinates
 
@@ -2307,7 +1420,7 @@ coordinates = parameter_coordinates(
 )
 constraints = parameter_constraints(
     coordinates;
-    inequalities=[(:kin, :>, :k3)],
+    inequalities=[(:K1, :>, :K2)],
 )
 coordinates.reduced_symbols
 ```
@@ -2327,52 +1440,22 @@ Use `coordinates=:qK` or `coordinates=:wKk` to choose the parameter system.
 
 ### A reusable analysis object
 
-`analyze_regimes(model; coordinates=:wKk)` restricts the matched dynamic
-catalog and requires an explicit `qcat` chart. For a physical steady-state
-cell, use `get_polyhedron(cell; chart=:wKk)` or pass the cells to
-`calc_R(model; regimes=cells, constraints=constraints)`.
+To restrict a single physical cell, use `restrict_regime(cell, constraints)`.
+To reuse the constrained catalog, request a physical analysis.
 
 ```julia
-analysis = analyze_regimes(model; constraints=constraints)
-rr = first(get_regimes(analysis))
-analysis[rr.source_index]         # original catalog number
-rr.labels                        # q, f_plus, and f_minus selections
-rr.state                         # source state information
-rr.state.index, rr.state.nullity
-rr.state.feasible, rr.state.asymptotic
-rr.geometry                      # constrained closed-region geometry
-rr.dominance                     # constrained strict-dominance diagnostics
-analysis.coordinate_system       # :wKk
-analysis.parameter_coordinates   # ParameterCoordinates object
-rr.coordinate_system, rr.parameter_coordinates
+analysis = analyze_regimes(model; coordinates=:wKk, constraints=constraints)
+selected = get_regimes(analysis; stability=:stable)
+estimate = calc_R(analysis; regimes=selected)
+estimate.R, estimate.status
 ```
 
-The accessors `.coordinate_system` and `.parameter_coordinates` have these
-same meanings on coordinate objects, constraints, restricted regimes, and
-analyses.
-
-The analysis owns its constraints and computed geometry. It retains the source
-regimes, including singular and infeasible candidates, with their original
-catalog numbers. `rr.source_nullity` describes the source steady-state map;
-`rr.parameter_codim` describes the dimension lost in the constrained parameter
-region. For a BNC regime, `rr.state.asymptotic` retains the original
-`(binding, catalysis)` component flags. `rr.geometry.asymptotic` compares the
-region's recession dimension to its intrinsic dimension.
-`rr.dominance.strict_asymptotic` separately tests whether
-the selected dominance inequalities grow strictly along an admissible
-direction. `boundary_only` identifies nonempty closures with no strictly
-dominant realization.
-
-`analyze_regimes(cat_regime)` builds the union's candidate catalog from all BNC
-regimes sharing that catalysis selection. `analyze_regimes(binding_regime)`
-uses binding coordinates. These selections preserve the underlying regime
-identities and weighted labels.
-
-`analyze_regimes` also accepts the model's current `CatalysisData`, selecting its
-complete matched BNC catalog. For `SIMOPaths`, call `calc_R(paths)` directly in
-the projected parameter space. Inspect an individual path support with
-`get_polyhedron(paths, path_id)` and `show_condition_path(paths, path_id)`;
-see Section 15 for path construction.
+`get_regimes(analysis)` returns restricted snapshots with their source
+catalog IDs. Source stability classifies the physical cell. Its restricted
+support can have a different dimension after imposing constraints. A binding
+analysis uses `coordinates=:qK`.
+The [binding example](examples/constrained_measure.jl) evaluates one
+restricted cell inside a finite log box.
 
 ### Regime measures and updates
 
@@ -2510,20 +1593,9 @@ Unfinished Monte Carlo requests may retain partial estimates. Inspect
 admitted samples is reported as `time_limit`. Timed-out requests are not cached,
 so the same call can be retried. Completed results remain reproducible snapshots.
 
-This support measure does not count dominance labels as distinct stable
-states. The multistability summaries in Section 12 report
-`boundary_only_regimes`, `nonisolated_regimes`, and `unclassified_R` alongside
-their count histograms. These identify geometric regions that cannot be
-classified as distinct isolated steady states from the retained dominance
-labels. Their default count policy uses isolated, strictly dominant regimes;
-an explicit `singular=nothing` selects the regime-label count policy recorded
-by `count_semantics`.
-
 ```julia
 updated_constraints = parameter_constraints(
-    coordinates;
-    inequalities=[(:kin, :<, :k3)],
-)
+    coordinates; inequalities=[(:K1, :<, :K2)])
 update_constraints!(analysis, updated_constraints)
 updated = calc_R(analysis; filter=rr -> rr.full_dim)
 ```

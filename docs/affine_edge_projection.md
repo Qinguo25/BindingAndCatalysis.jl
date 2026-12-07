@@ -251,7 +251,7 @@ image. This is a useful reference calculation for tests. Full source
 inequalities and any extra constraints are still needed to establish
 feasibility and the relative dimension of a common interface.
 
-A graph edge stores at most one hyperplane per chart. It can therefore
+The binding graph stores at most one hyperplane per chart and edge. It can therefore
 represent a genuine codimension-one interface or a singular compatibility
 support, but it cannot encode an arbitrary lower-dimensional affine image.
 A compatibility hyperplane shared by singular regimes does not, by itself,
@@ -261,50 +261,12 @@ parameter crossing are distinct pieces of information.
 
 ## Implementation correspondence
 
-The shared `_affine_facet_coefficients` helper implements the regular and
-nullity-one branches. It adds direct parameter coefficients and the source
-intercept only for a regular contraction. The binding graph supplies its
-facet contraction to this helper; the BNC graph additionally supplies the
-explicit rate terms for the regular branch.
+The binding graph uses the regular and nullity-one contractions in
+`src/Mathcore/perm_graph_core.jl`. Its inverse and adjugate construction
+is in `src/Mathcore/matrix_inverse.jl`.
 
-BNC graph conversion prefers a regular endpoint when one is available.
-For a nullity-one endpoint, it checks $a^\mathsf{T}A\ne0$ with
-`H_inner` and requires a nonzero physical parameter normal. If these checks
-fail, or no endpoint has supported nullity, it keeps the native `xk` edge
-without registering a `wKk` hyperplane. General elimination of parallel or
-higher-codimension images is not implemented by this conversion. For an
-edge represented only through singular endpoints, the resulting plane
-records compatibility support; its stored sign alone must not be treated
-as evidence of a physical parameter crossing.
-
-For a nontrivial catalytic `F/F0` map, the reduced `xk` graph discovers
-common facets through CDD polyhedron intersections. Those geometric facet
-coefficients can be rescaled floating-point values. Before registering and
-converting an edge, `_original_xk_bnc_interface` matches the discovered
-plane against the source regime's original `xk` inequalities, using
-`_matching_affine_row` to compare both the normal and the intercept up to a
-common nonzero scale. A successful match restores the original rational
-normal and original offset, preserving an `ExactLogExpr` offset when
-present. The source inequality's known side also supplies the orientation.
-
-This separates numerical geometric discovery from the algebra used for
-chart conversion. For example, two exact $\log_{10}2$ terms can cancel to
-zero rather than leave a residual after an approximate CDD intercept has
-been rationalized. If no original row matches, the graph retains the
-discovered plane and determines its side from the source polyhedron; exact
-offset recovery is then unavailable. Restoring a matched row does not turn
-the underlying numerical adjacency test into an exact geometric proof.
-
-- `src/Mathcore/perm_graph_core.jl`: binding edge conversion and its
-  nullity-dependent intercept handling.
-- `src/Mathcore/matrix_inverse.jl`: inverse versus oriented adjugate
-  construction.
-- `src/BncRegime.jl`: steady-state inner affine data and rank-one updates.
-- `src/RegimeCore.jl`: conversion from physical BNC parameters to the inner
-  steady-state chart.
-- `src/BncRegimeGraph.jl`: native `xk` adjacency and optional parameter-chart
-  edge representations.
-
-See the [user guide](user_guide.md) for the public graph and regime APIs and
-the [architecture](../Architecture.md#regime-graphs) for the chart-storage
-contract.
+For a physical catalytic network, `steady_state_regime_graph(model)` checks
+shared facets in realizable log species and flux coordinates.
+`steady_state_wall_image(report, i, j)` projects the whole shared face to
+the log parameter space, including images of lower dimension. See the
+[fold example](user_guide.md#shared-facets-and-parameter-coverage).

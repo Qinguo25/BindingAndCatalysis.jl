@@ -6,19 +6,7 @@ qK_sym(args...) = [q_sym(args...); K_sym(args...)]
 k_sym(args...) = get_catalysis_network(args...).k_sym
 v_sym(args...) = get_catalysis_network(args...).v_sym
 
-function q_cat_sym(args...)
-    bn = get_binding_network(args...)
-    cn = get_catalysis_network(args...)
-    cn isa SteadyStateCatalysis && return Num[]
-    return bn.q_sym[1:(cn.r_v)]
-end
-
-function w_sym(args...)
-    bn = get_binding_network(args...)
-    cn = get_catalysis_network(args...)
-    cn isa SteadyStateCatalysis && return copy(cn.w_sym)
-    return bn.q_sym[(cn.r_v + 1):(bn.d)]
-end
+w_sym(args...) = copy(get_catalysis_network(args...).w_sym)
 
 @inline xk_sym(args...) = [x_sym(args...); k_sym(args...)]
 @inline qKk_sym(args...) = [q_sym(args...); K_sym(args...); k_sym(args...)]
@@ -34,20 +22,10 @@ K_symbol(args...) = _to_plain_symbol.(K_sym(args...))
 qK_symbol(args...) = _to_plain_symbol.(qK_sym(args...))
 k_symbol(args...) = _to_plain_symbol.(k_sym(args...))
 v_symbol(args...) = _to_plain_symbol.(v_sym(args...))
-q_cat_symbol(args...) = _to_plain_symbol.(q_cat_sym(args...))
 w_symbol(args...) = _to_plain_symbol.(w_sym(args...))
 xk_symbol(args...) = _to_plain_symbol.(xk_sym(args...))
 qKk_symbol(args...) = _to_plain_symbol.(qKk_sym(args...))
 wKk_symbol(args...) = _to_plain_symbol.(wKk_sym(args...))
-
-@inline _time_sym() = Symbolics.variable(:t)
-@inline _d_dt(syms) = Symbolics.Differential(_time_sym()).(syms)
-
-function _flux_sym(args...)
-    cn = get_catalysis_network(args...)
-    flux_monomials = handle_log_weighted_sum(cn.Π, x_sym(args...))
-    return k_sym(args...) .* flux_monomials
-end
 
 q_sym(grh::SIMOPaths, args...) = begin
     bn = get_binding_network(grh)

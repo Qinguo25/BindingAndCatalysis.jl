@@ -5,8 +5,8 @@ binding and catalytic steady states through dominance regimes. It also provides
 regime graphs, constrained parameter measures, binding input sweeps, and slow
 catalytic trajectories. `get_steady_state_regimes` enumerates dominance in
 the conserved totals `w` and active flux balances. Trajectories can start from physical
-species or original binding totals. Supply `qcat` to work in reduced dynamic
-coordinates.
+species or original binding totals. All catalytic fluxes are active by default.
+Pass `active_fluxes` with original flux names or column numbers to study a subset.
 
 Start with the [first script](#first-script), then choose a workflow:
 
@@ -18,11 +18,11 @@ Start with the [first script](#first-script), then choose a workflow:
 | Find all steady-state regimes covering a parameter point | [Flux selection](docs/user_guide.md#steady-state-flux-selection) and [overlapping branches](docs/user_guide.md#shared-facets-and-parameter-coverage) | [Reversible chain and fold](docs/examples/steady_state_fluxes.jl) |
 | Find isolated positive steady states at fixed totals and rates | [Finite steady-state solver](docs/getting_started.md#find-isolated-positive-steady-states) | [Three positive roots](docs/examples/steady_state_fluxes.jl) |
 | Add catalysis; verify a finite steady state and a trajectory | [Catalytic model recipe](docs/getting_started.md#adding-catalysis) | [Catalysis and finite steady state](docs/examples/catalysis_steady_state.jl) |
-| Restrict parameters and measure a selected regime union | [Constraints](docs/user_guide.md#12-constrained-multistability-and-r-index), [measure semantics](docs/user_guide.md#19-dominance-labels-and-constrained-analysis) | [Finite constrained measure](docs/examples/constrained_measure.jl) |
+| Restrict parameters and measure a selected regime union | [Constraints](docs/user_guide.md#12-parameter-constraints-and-coverage), [measure semantics](docs/user_guide.md#19-dominance-labels-and-constrained-analysis) | [Finite constrained measure](docs/examples/constrained_measure.jl) |
 | Define a general variation subspace or affine fiber | [Fiber geometry and supported enumeration](docs/user_guide.md#20-fiber-geometry) | [Fiber geometry](docs/examples/fiber_geometry.jl) |
 | Find a public function family | [API navigation](docs/api_reference.md) | [All example commands](docs/getting_started.md#run-the-examples) |
 
-Finite numerical equilibria, dominance approximations, D-stability certificates,
+Finite numerical equilibria, dominance approximations, regime stability certificates,
 and trajectory endpoints answer different questions. The examples state which
 one they compute and check the relevant residuals or dimensions.
 
@@ -118,9 +118,7 @@ Choose the graph for the regime catalog you are using.
 | Layer | Constructor | Geometry |
 | --- | --- | --- |
 | Binding | `get_regimes_graph!` | `:x`, `:qK` |
-| Catalysis (dynamic chart) | `get_catalysis_regimes_graph!` | `:v`, `:xk` |
 | Physical steady states | `steady_state_regime_graph` | Shared facets in realizable $\log(x,v)$ and their $\log(w,K,k)$ images |
-| Matched binding and catalysis (dynamic chart) | `dynamic_regime_graph` | `:xk`, `:qKk`, `:wKk` |
 
 See the [graph guide](docs/user_guide.md#8-regime-graphs-and-visualization)
 for partition plots, interface geometry, and asymptotic filtering.

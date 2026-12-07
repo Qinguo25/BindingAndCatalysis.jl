@@ -4,7 +4,7 @@ export draw_graph, add_vertices_idx!, add_arrows!, add_nodes_text!, set_node_pos
 export draw_qK_neighbor_grh, find_bounds, add_rgm_colorbar!, get_color_map
 export draw_ROP
 export plot_polyhedron_slices
-export plot_binding_regime_partition, plot_bnc_regime_partition, plot_qcat_slice_with_flux
+export plot_binding_regime_partition, plot_bnc_regime_partition
 
 function _visualization_extension_required(name::Symbol)
     throw(
@@ -56,7 +56,4 @@ function plot_binding_regime_partition(args...; kwargs...)
 end
 function plot_bnc_regime_partition(args...; kwargs...)
     return _visualization_extension_required(:plot_bnc_regime_partition)
-end
-function plot_qcat_slice_with_flux(args...; kwargs...)
-    return _visualization_extension_required(:plot_qcat_slice_with_flux)
 end

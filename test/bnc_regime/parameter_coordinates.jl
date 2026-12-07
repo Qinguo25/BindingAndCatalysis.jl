@@ -30,10 +30,9 @@
     @test hasproperty(inequalities, :parameter_coordinates)
     @test_throws ArgumentError parameter_coordinates(model; coordinates=:qK, chart=:wKk)
     @test_throws ArgumentError parameter_constraints(model; coordinates=:qK, chart=:wKk)
-    catalyst = first(get_catalysis_regimes(model))
-    @test parameter_coordinates(catalyst).coordinates === :wKk
-    @test parameter_coordinates(catalyst; chart=:xk).coordinates === :xk
-    @test parameter_constraints(catalyst; chart=:xk).coordinates === :xk
+    cell = first(get_steady_state_regimes(model))
+    @test parameter_coordinates(cell).coordinates === :wKk
+    @test parameter_constraints(cell).coordinates === :wKk
 
     k1 = findfirst(==(:k1), original)
     k2 = findfirst(==(:k2), original)

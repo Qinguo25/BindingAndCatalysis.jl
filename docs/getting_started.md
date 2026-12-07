@@ -160,10 +160,9 @@ The conserved substrate total is $qTS=qS+qP=S+P+C_1+C_2$.
 Here `w=[qTS,qE]` collects the conserved substrate and enzyme totals.
 At fixed $qTS$, $qS=qTS-qP$ and a finite binding state requires $0<qP<qTS$.
 `get_steady_state_regimes(catalytic)` enumerates dominance regimes for these
-conserved totals and the flux balances. The optional `qcat` keyword selects
-coordinates for reduced dynamics. With a reduced chart, use
-`q_symbol(physical_binding(catalytic))` for the original total order. This
-view supports queries and solves. Apply definition updates to `catalytic`.
+conserved totals and the flux balances. `active_fluxes` selects original
+flux columns by name or index. Omitting it uses all fluxes. The binding
+totals retain the order given by `q_symbol(catalytic)`.
 
 For new networks, the [catalysis reference](user_guide.md#9-adding-catalysis)
 gives dimensions, defaults, and `F`/`F0` rate-sharing semantics.
@@ -190,10 +189,7 @@ positive steady states at fixed parameters, use the solver below. BNC regime
 enumeration gives dominance approximations. Use
 `matching_steady_state_regimes(catalytic; logwKk=z)` to find every branch
 whose closed parameter domain contains `z`, in `wKk_symbol(catalytic)` order
-and base-10 logarithms. For one or two dynamic totals, the optional
-[`plot_qcat_slice_with_flux`](user_guide.md#finite-catalytic-roots-on-a-slice)
-also returns numerically found roots. Grid and seed searches can miss roots;
-always check the finite binding and physical catalytic residuals.
+and base-10 logarithms.
 
 ## Find isolated positive steady states
 
@@ -243,7 +239,6 @@ julia --project=. --threads=1 docs/examples/constrained_measure.jl
 julia --project=. --threads=1 docs/examples/fiber_geometry.jl
 julia --project=. --threads=1 docs/examples/catalysis_steady_state.jl
 julia --project=. --threads=1 docs/examples/steady_state_fluxes.jl
-julia --project=. --threads=1 docs/examples/linear_control.jl
 ```
 
 | Script | Expected result |
@@ -254,9 +249,8 @@ julia --project=. --threads=1 docs/examples/linear_control.jl
 | `fiber_geometry.jl` | Ambient/fiber/base dimensions `(3,2,1)`; a point `[0,-1,-1]` in the prescribed fiber |
 | `catalysis_steady_state.jl` | Finite `qP≈0.5`; small physical flux residual; physical totals trajectory `(3,21)`, a substrate step, and species map `(5,6)` |
 | `steady_state_fluxes.jl` | Two regimes for $A⇌B$ at fixed $C$, a stable $X+Y⇌C$ system with inflow and outflow, and three isolated roots in a closed cubic model |
-| `linear_control.jl` | Matrix shapes `(1,1)`, `(1,6)`, `(5,1)`, `(5,6)`; doubling the timescale halves `A,B`, preserves DC gain, and satisfies the Gramian equation |
 
-For optional static graph, partition, SIMO, and finite-root plots, install the
+For optional static graph, partition, and binding SIMO plots, install the
 README's `Examples` environment and run:
 
 ```sh

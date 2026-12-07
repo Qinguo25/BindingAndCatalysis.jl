@@ -10,7 +10,7 @@ end
     # they point in the same direction, opposite directions, or one is constant.
     for (p, q, kind) in ((2, 1, :fold), (2, 3, :through), (1, 1, :collapse))
         model = _scalar_flux_balance([1,1,-1], [0,p,q], reshape([0,0,1], :, 1))
-        cells = get_bnc_regimes(model)
+        cells = get_steady_state_regimes(model)
         report = steady_state_regime_graph(model)
         @test report.source_dim == report.target_dim == 1
         @test nv(report.graph) == length(cells) == 2
@@ -49,7 +49,7 @@ end
     # Every pair of the four rays shares the origin, including pairs that
     # simultaneously change both the winning positive and negative fluxes.
     cross = _scalar_flux_balance([1,1,-1,-1], [0,1,1,0], reshape([0,1,0,1], :, 1))
-    cells = get_bnc_regimes(cross)
+    cells = get_steady_state_regimes(cross)
     report = steady_state_regime_graph(cross)
     @test Set((only(r.flux_pos),only(r.flux_neg)) for r in cells) ==
         Set([(1,3),(1,4),(2,3),(2,4)])
@@ -62,7 +62,7 @@ end
     # but the segment -1<=log(x)<=1 separates their native closures.
     plateau = _scalar_flux_balance([1,1,1,-1], [0,1,2,1], reshape([0,0,0,1], :, 1);
         F0=[0,1,0,0])
-    by_flux = Dict(only(r.flux_pos) => r for r in get_bnc_regimes(plateau))
+    by_flux = Dict(only(r.flux_pos) => r for r in get_steady_state_regimes(plateau))
     report = steady_state_regime_graph(plateau)
     left, flat, right = (by_flux[i] for i in 1:3)
     @test all(r -> condition_contains(get_C_C0_nullity_wKk(r)..., [2.0]), (left,right))
@@ -79,7 +79,7 @@ end
     for loss_order in (1,0)
         thin_plateau = _scalar_flux_balance([1,1,1,-1], [0,1,2,loss_order],
             reshape([0,0,0,1], :, 1); F0=[0,ε,0,0])
-        by_flux = Dict(only(r.flux_pos) => r.idx for r in get_bnc_regimes(thin_plateau))
+        by_flux = Dict(only(r.flux_pos) => r.idx for r in get_steady_state_regimes(thin_plateau))
         report = steady_state_regime_graph(thin_plateau)
         @test Set(keys(by_flux)) == Set(1:3)
         left_id, mid_id, right_id = (by_flux[i] for i in 1:3)
@@ -104,7 +104,7 @@ end
     for n in (10^9+1,2^51)
         nearly_equal = Bnc(; N=zeros(Int,0,2), L=[1 1;n-1 n],
             Γ=zeros(Int,2,0), Π=zeros(Int,0,2))
-        winners = Dict(Tuple(r.w_perm) => r.idx for r in get_bnc_regimes(nearly_equal))
+        winners = Dict(Tuple(r.w_perm) => r.idx for r in get_steady_state_regimes(nearly_equal))
         @test Set(keys(winners)) == Set([(1,1),(1,2),(2,2)])
         narrow_graph = steady_state_regime_graph(nearly_equal)
         @test Set(keys(narrow_graph.walls)) == Set([minmax(winners[(1,1)],winners[(1,2)]),
@@ -115,7 +115,7 @@ end
     # facet, while changing both requires the codimension-two tie A=B=C.
     binding = Bnc(; N=[1 1 -1], L=[1 0 1;0 1 1], Γ=[1 -1;-1 1],
         Π=zeros(Int,2,3), active_fluxes=Int[])
-    cells = get_bnc_regimes(binding)
+    cells = get_steady_state_regimes(binding)
     graph = steady_state_regime_graph(binding).graph
     @test length(cells) == ne(graph) == 4
     @test all(has_edge(graph, a.idx, b.idx) == (count(a.w_perm .!= b.w_perm) == 1)
@@ -123,9 +123,9 @@ end
 
     # Disabling the middle reaction removes the plateau and joins the rays.
     subset = _scalar_flux_balance([1,1,1,-1], [0,1,2,1], reshape([0,0,0,1], :, 1);
-        F0=[0,1,0,0], active_fluxes=[1,3,4], qcat=[1])
+        F0=[0,1,0,0], active_fluxes=[1,3,4])
     @test only(values(steady_state_regime_graph(subset).walls)).kind === :fold
-    @test Set(only(r.flux_pos) for r in get_bnc_regimes(subset)) == Set([1,3])
+    @test Set(only(r.flux_pos) for r in get_steady_state_regimes(subset)) == Set([1,3])
 
     # max(1,k*x)=max(1,x) includes an open two-dimensional region
     # with both constant terms dominant and a ray x>1, k=1.
@@ -144,7 +144,7 @@ end
     # Both branches of max(1,x²)=a*b*x project onto log(a)+log(b)>=0.
     rates = [0 0;0 0;1 1]
     fold = _scalar_flux_balance([1,1,-1], [0,2,1], rates; k_sym=[:a,:b])
-    cells = get_bnc_regimes(fold)
+    cells = get_steady_state_regimes(fold)
     options = (; box=(-2.0,2.0), method=:deterministic)
     total = calc_R(fold; options...)
     @test total.region_ids == get_idx.(cells)
@@ -167,7 +167,7 @@ end
     ε = 1//10^8
     thin = _scalar_flux_balance([1,1,1,-1], [0,1,2,0], [0 1;0 1;0 1;1 1];
         F0=[0,ε,0,0], k_sym=[:a,:b])
-    middle = only(r for r in get_bnc_regimes(thin) if r.flux_pos == [2])
+    middle = only(r for r in get_steady_state_regimes(thin) if r.flux_pos == [2])
     box = ([-10ε,-1],[10ε,1])
     @test calc_R(middle; box, method=:deterministic).R ≈ 1/10
     @test calc_R(middle; box, samples=2048, rng_seed=17).R ≈ 1/10 atol=0.025
@@ -177,7 +177,7 @@ end
     redundant = Bnc(; N=zeros(Int,0,3), L=Matrix{Int}(I,3,3),
         Γ=[1 -10 0 1 -1;-1 9 1 1 -1;0 1 -1 -2 2],
         Π=[1 0 0;0 0 0;0 0 0;0 1 0;0 0 0], F=zeros(Int,5,0), F0=[0,0,1,0,4//5])
-    selected = only(r for r in get_bnc_regimes(redundant)
+    selected = only(r for r in get_steady_state_regimes(redundant)
         if r.flux_pos == [1,3,5] && r.flux_neg == [2,1,4] && r.w_perm == [3])
     @test condition_contains(get_C_C0_nullity_xk(selected)..., [1.,0.8,2.])
     @test condition_contains(get_C_C0_nullity_wKk(selected)..., [2.])
@@ -186,7 +186,7 @@ end
     # The collapsed branch of max(1,x)=a*b*x has zero area but covers
     # the entire slice log(a)+log(b)=0.
     collapse = _scalar_flux_balance([1,1,-1], [0,1,1], rates; k_sym=[:a,:b])
-    flat = only(filter(is_singular, get_bnc_regimes(collapse)))
+    flat = only(filter(is_singular, get_steady_state_regimes(collapse)))
     line = parameter_constraints(collapse; coordinates=:wKk,
         C=reshape([1,1], 1, 2), C0=[0], nullity=1)
     @test calc_R(flat; options...).R == 0
@@ -196,7 +196,7 @@ end
     # In transformed coordinates a=1+2v, b=3u (all logarithmic), the
     # original constraint 3a=b still selects the whole singular branch.
     ratio = _scalar_flux_balance([1,1,-1], [0,1,1], [0 0;0 0;3 -1]; k_sym=[:a,:b])
-    flat = only(filter(is_singular, get_bnc_regimes(ratio)))
+    flat = only(filter(is_singular, get_steady_state_regimes(ratio)))
     axes = parameter_coordinates(ratio; coordinates=:wKk, F=[0 2;3 0],
         F0=[1,0], reduced_symbols=[:u,:v])
     transformed = parameter_constraints(axes; symbols=:original, C=[3 -1], C0=[0], nullity=1)

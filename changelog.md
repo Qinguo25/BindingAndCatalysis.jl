@@ -2,9 +2,9 @@
 
 ## 未发布
 
-- 物理稳态目录新增 `get_steady_state_regimes` 和 `get_steady_state_regime(model, id)`。原来用 `get_bnc_idx(model, bind, cat)` 的脚本可迁移到 `get_dynamic_regime_index(model, bind, cat)`，得到该配对在 `dynamic_regime_graph(model)` 中的编号。
-- `matching_steady_state_regimes(model; logwKk=z)` 和 `matching_dynamic_regimes(model; logwKk=z)` 返回覆盖该对数参数点的所有分区对象。物理分区支持 `dominance_labels` 和 `show_condition_wKk`。
-- 催化模型的 `calc_R(model)` 默认计算物理稳态分区的并集。模型含 `qcat` 时，传入整数编号需指定 `catalog=:steady_state` 或 `catalog=:dynamic`。直接传入分区对象会沿用其所属目录。
+- 催化模型统一使用原始结合总量和通量。迁移时去掉 `qcat`。默认启用全部通量，`active_fluxes` 可按输入列号或名字选子集，`q_picked` 和 `x_picked` 仍用于标记矩阵行列。
+- 使用 `get_steady_state_regimes` 和 `steady_state_regime_graph` 查询物理稳态分区及其邻接。旧动态配对 ID 需在原参数点重新查询。`matching_steady_state_regimes(model; logwKk=z)` 返回覆盖该点的全部分区，`calc_R` 计算所选参数域的并集。
+- 轨迹使用 `simulate_catalysis_trajectory`，从原始物种 `x0` 或总量 `q0` 出发。固定参数下的有限根及局部 Jacobian 使用 `finite_steady_states`，强主导区域的稳定性使用 `regime_stability`。
 
 ## 2026-03-26
 

@@ -31,8 +31,8 @@ end
         Γ=[-1 1 -1;1 -1 1], Π=[1 0 0;0 1 0;1 0 0],
         F=[1 0;0 1;0 1], F0=ExactLogExpr[0,0,exact_log10(2)],
         v_sym=[:off,:ba,:ab], k_sym=[:off_rate,:κ])
-    for chart in (nothing, [:qA], [:qB])
-        model = Bnc(; inputs..., active_fluxes=[:ba,:ab], qcat=chart, w_sym=[:total])
+    for active_fluxes in ([2,3], [:ba,:ab])
+        model = Bnc(; inputs..., active_fluxes, w_sym=[:total])
         result = finite_steady_states(model; w=[5.], K=[2.], k=[3.])
         @test result.completeness === :numerically_complete
         r = only(result.roots)

@@ -1,7 +1,7 @@
 export assign_regime, assign_regime_qK, assign_regime_x
 export assign_regime_index, assign_regime_qK_index, assign_regime_x_index
-export condition_contains, solve_logx_checked, assign_bnc_regime_wKk, assign_dynamic_regime_wKk
-export matching_steady_state_regimes, matching_dynamic_regimes
+export condition_contains, solve_logx_checked, assign_bnc_regime_wKk
+export matching_steady_state_regimes
 
 #-----------------------------------------------------------------
 # Functions for assigning vertices
@@ -448,7 +448,7 @@ end
 
 function _wKk_matches(model, regimes, logwKk, tol::Real, max_nullity::Union{Nothing,Integer};
                       first_hit=false)
-    cn = _steady_catalysis(model)
+    cn = get_catalysis_network(model)
     expected = length(cn.w_sym) + cn.bn.r + length(cn.k_sym)
     length(logwKk) == expected || throw(DimensionMismatch(
         "Expected $expected logwKk coordinates, got $(length(logwKk))."))
@@ -460,14 +460,12 @@ function _wKk_matches(model, regimes, logwKk, tol::Real, max_nullity::Union{Noth
     isfinite(tol) && tol >= 0 || throw(ArgumentError("tol must be finite and nonnegative."))
     isnothing(max_nullity) || max_nullity >= 0 || throw(ArgumentError("max_nullity must be nonnegative."))
 
-    physical = eltype(regimes) === SteadyStateRegime
     # Pixel assignment traditionally uses floating-point residuals and tolerance.
     fast_assignment = first_hit && eltype(logwKk) <: AbstractFloat && tol > 0
-    contains = _wKk_condition(logwKk, tol, physical && !fast_assignment)
+    contains = _wKk_condition(logwKk, tol, !fast_assignment)
     return Iterators.filter(regimes) do rgm
-        physical && !isnothing(max_nullity) && get_nullity(rgm) > max_nullity && return false
+        !isnothing(max_nullity) && get_nullity(rgm) > max_nullity && return false
         C, offsets, neq = get_C_C0_nullity_wKk(rgm)
-        !physical && !isnothing(max_nullity) && neq > max_nullity && return false
         return contains(C, offsets, neq)
     end
 end
@@ -485,21 +483,7 @@ of the species equations.
 """
 function matching_steady_state_regimes(model::Bnc; logwKk::AbstractVector,
                                        tol::Real=0, max_nullity::Union{Nothing,Integer}=nothing)
-    return collect(_wKk_matches(model, get_steady_state_regimes(model), logwKk, tol, max_nullity))
-end
-
-"""
-    matching_dynamic_regimes(model; logwKk, tol=1e-8, max_nullity=nothing)
-
-Return all feasible matched regimes of the explicit dynamic chart whose
-closed parameter conditions accept the base-10 logarithms in `logwKk`, in catalog order. Coordinates
-follow `wKk_symbol(model)`. The dynamic conditions use floating-point
-residuals. `tol` applies to each residual. Set `max_nullity` to limit the
-number of parameter equalities.
-"""
-function matching_dynamic_regimes(model::Bnc; logwKk::AbstractVector,
-                                  tol::Real=1e-8, max_nullity::Union{Nothing,Integer}=nothing)
-    return collect(_wKk_matches(model, get_dynamic_regimes(model), logwKk, tol, max_nullity))
+    return collect(_wKk_matches(model, _steady_regime_catalog(model), logwKk, tol, max_nullity))
 end
 
 function _first_wKk_id(matches)
@@ -517,18 +501,7 @@ matches. `max_nullity` limits the nullity of the species equations.
 """
 function assign_bnc_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real};
                                tol::Real=1e-8, max_nullity::Integer=0)
-    return _first_wKk_id(_wKk_matches(model, get_steady_state_regimes(model), logwKk, tol, max_nullity; first_hit=true))
-end
-
-"""
-    assign_dynamic_regime_wKk(model, logwKk; tol=1e-8, max_nullity=0)
-
-Return the first compatible matched regime ID in the explicit dynamic chart,
-or zero if none matches. `max_nullity` limits the number of parameter equalities.
-"""
-function assign_dynamic_regime_wKk(model::Bnc, logwKk::AbstractVector{<:Real};
-                                   tol::Real=1e-8, max_nullity::Integer=0)
-    return _first_wKk_id(_wKk_matches(model, get_dynamic_regimes(model), logwKk, tol, max_nullity; first_hit=true))
+    return _first_wKk_id(_wKk_matches(model, _steady_regime_catalog(model), logwKk, tol, max_nullity; first_hit=true))
 end
 
 function _assign_regime_qK_fallback_index(

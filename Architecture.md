@@ -9,92 +9,29 @@ The [data-structure inventory](docs/data_structures.md) records type dimensions,
 ownership, and optimization opportunities. The [user guide](docs/user_guide.md)
 describes the supported public workflows.
 
-## Overview
+## Model and catalogs
 
-`BindingAndCatalysis.jl` analyzes biochemical systems with a fast binding
-equilibrium layer and an optional slower catalysis layer. The central object is
-`Bnc`.
+`Bnc` owns the binding matrices `N,L`, their species, total and equilibrium-constant
+symbols, and the binding regimes and graph. Attaching catalysis adds a
+`SteadyStateCatalysis` definition to that same model. The original ordering of
+species and totals applies throughout. Catalytic updates invalidate dependent
+caches and the revision recorded by existing analyses.
 
-`Bnc` stores:
+The binding catalog maps species to binding parameters `(q,K)`. The physical
+steady-state catalog uses the selected reactions and parameters `(w,K,k)`.
+An integer ID indexes one catalog. A regime object carries its model and ID.
+Use `get_binding_regimes` or `get_steady_state_regimes` to enumerate the catalog.
+`Regimes` stores binding regimes and maps immutable winner tuples to catalog
+indices. The physical catalog is cached in `model.steady_state_regimes`.
 
-- model matrices and symbols: `L`, `N`, `x_sym`, `q_sym`, `K_sym`;
-- optional catalysis data attached by `update_catalysis!`;
-- lazily built binding, catalysis, and Bnc-regime caches;
-- cached binding and catalysis regime graphs, compiled classifiers, and
-  numerical integration helpers. Bnc regime graphs are currently rebuilt on
-  every request rather than stored on the model.
+### Physical catalytic definition
 
-At a high level:
-
-```text
-Bnc model
-  ├─ Binding layer: q = Lx, N log x = log K
-  │   ├─ BindRegime
-  │   ├─ binding RegimeGraph
-  │   └─ qK <-> x numerical solvers
-  ├─ Catalysis layer: log v = Π log x + log k, qdot = Γv
-  │   ├─ CatalysisData
-  │   ├─ CatalysisRegime
-  │   └─ catalysis RegimeGraph
-  ├─ Binding-Catalysis fixed-point layer
-  │   ├─ SteadyStateRegime for the selected active fluxes
-  │   ├─ BncRegime = BindRegime × CatalysisRegime for explicit qcat
-  │   ├─ Bnc RegimeGraph
-  │   └─ stability / fixed-point conditions
-  ├─ Linear BNC control layer
-  │   ├─ BncLinearControlModel
-  │   ├─ A/B/C/D regime linearization
-  │   └─ invariance / responsiveness metrics
-  ├─ Constrained regime analysis layer
-  │   ├─ ParameterCoordinates and ParameterConstraints
-  │   ├─ RestrictedRegime and RegimeAnalysis
-  │   ├─ calc_R → RResult / REstimate
-  │   └─ constrained multistability diagnostics
-  └─ Higher-level tools
-      ├─ parameter-support measures
-      ├─ symbolic rendering
-      ├─ fiber/chamber geometry and SIMO path workflows
-      └─ visualization extension
-```
-
-## Core Types
-
-### `Bnc`
-
-`Bnc` is the main binding-network model type. After `update_catalysis!`, it
-also owns the catalysis data.
-
-Responsibilities:
-
-- Store sparse `L` and `N` matrices.
-- Store `x_sym`, `q_sym`, `K_sym`, and catalysis-related symbols.
-- Store the physical catalytic definition and the optional dynamical chart.
-- Cache the binding catalog, the physical steady-state catalog in `BncRegimes`,
-  and the binding graph. An explicit chart also caches its matched dynamic
-  regimes and its catalysis graph. The matched-regime graph is built on demand.
-- Cache numerical integration helpers and low-rank matrix helpers.
-
-Some fields still use legacy names, such as `vertices_graph` and
-`_vertices_Nρ_inv_dict`. Their current meaning is regime graph / regime inverse
-cache, but the field names are preserved for compatibility.
-
-### `Regimes`
-
-`Regimes` is the collection wrapper for regime objects:
-
-```julia
-Regimes(regimes_perm_dict, regimes_data)
-```
-
-- `regimes_data` stores regime objects.
-- `regimes_perm_dict` maps an immutable tuple representation of a permutation
-  to its index. Public selectors still accept vector permutations, while tuple
-  keys returned by the dictionary can be passed back to the same selectors.
-- Public `get_*_perm`/`get_perm` accessors return vector snapshots, including
-  the two vectors synthesized for `BncRegime.perm`. Mutating a returned
-  identity therefore does not change the regime catalog.
-- `vertices_data` and `vertices_perm_dict` remain readable as legacy property
-  aliases.
+`SteadyStateCatalysis` stores the active columns of `Γ`, their original flux IDs,
+the kinetic orders `Π`, and the rate map `F,F0`. The rows of the conservation
+matrix annihilate `Γ`; combining them with the binding totals gives conserved
+quantities `w=W*x`. `SteadyStateRegime` stores a winner for each conserved
+total and for each side of every nonzero physical balance row. It retains
+the full equations and dominance conditions even when a species map is singular.
 
 ### `BindRegime`
 
@@ -114,73 +51,6 @@ Key fields:
 - `nullity`: regular, singular, or higher-codimension status.
 - `volume`: legacy optional `Volume` storage; current measures use
   `calc_R` and analysis-owned caches.
-
-### `CatalysisData` and `CatalysisRegime`
-
-`CatalysisData` is attached to `Bnc` by `update_catalysis!`. It describes the
-slow reaction layer:
-
-$$
-\log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
-$$
-
-`CatalysisRegime` represents a flux-dominance and fixed-point-balance regime.
-
-Key fields:
-
-- `perm`: flux dominance permutation.
-- `P, P0`: positive/negative flux balance expression.
-- `C, C0`: v-space dominance conditions.
-- `PΠ, CΠ`: the same data pulled back through
-  `log v = Π log x + log k`.
-
-The steady-state balance-row count is exposed as
-`balance_equality_count(rgm)`. It is not a matrix-kernel nullity, so
-`get_nullity` is reserved for binding and Bnc regimes.
-
-The physical definition retains the original binding totals, selected reaction
-columns and the resulting conservation matrix. With explicit `qcat`, the
-binding-coordinate view uses `[qcat; w]`; the physical definition still
-uses the original totals. A successful `update_catalysis!` invalidates
-previously returned regimes, graphs, classifiers and `SIMOPaths`.
-
-### `BncRegime`
-
-`BncRegime` pairs one binding regime with one catalysis regime:
-
-```julia
-BncRegime(bind_rgm, catalysis_rgm)
-```
-
-It describes a Binding-Catalysis fixed-point regime.
-
-Key fields:
-
-- `bind_rgm`, `catalysis_rgm`;
-- `perm = (binding_perm, catalysis_perm)`;
-- `is_feasible`;
-- `nlt`: Bnc-regime nullity;
-- `H, H0`: regular Bnc-regime affine map from `log(w,K,k)` to `log x`;
-- `C_qKk_cat, C0_qKk_cat`: qKk-space catalysis dominance consistency
-  conditions; this block intentionally omits flux-balance equalities;
-- `C_wKk, C0_wKk`: wKk-space fixed-point conditions;
-- `H_bd`: matrix used by the D-stability classifier;
-- `is_dstable`: cached D-stability state: `nothing` means not computed, `true`
-  or `false` is a classified result, and `missing` means undetermined. The
-  former `is_stable` property is a deprecated forwarding alias.
-
-`BncRegime` has no stored `idx` or `perm` field. Its permutation is a computed
-property, and its cache-local global index is the Cartesian position
-`bind_idx + (cat_idx - 1) * n_bind`. Binding is the fastest-varying index;
-filtering infeasible regimes does not renumber these positions.
-
-`is_feasible` currently records dominance-pair feasibility under the catalysis
-rate-parameter map. With an identity `F/F0` map all Cartesian pairs are marked
-feasible; with a nontrivial map it means that the conditions pass the
-strict-dominance zero-row guard (`C[i, :] == 0` with `C0[i] <= 1e-10` is
-rejected) and that the resulting closed xk polyhedron is full-dimensional. It
-is not a separate numerical test that a wKk fixed point exists at a supplied
-parameter point.
 
 ## Mathematical Layers
 
@@ -215,86 +85,26 @@ The orientation of the binding affine maps is the exact sign of
 `det([L; N])`. A zero determinant has direction `0` and is displayed as
 `singular/undefined` rather than as either orientation.
 
-### Catalysis Layer
+### Catalysis and steady-state dominance
 
-The catalysis layer is
-
-$$
-\log v = \Pi\log x + \log k,\qquad \dot q = \Gamma v.
-$$
-
-`q_picked` names the input rows of `Γ` and may be omitted for a full
-matrix in the original binding-total order. The selected columns of `Γ`
-determine the conserved totals `w` for every chart. Every nonzero original row
-supplies a balance after dominance
-selection. A one-sided row rules out a positive steady state. Regimes select
-a unique dominant species in each conserved total and a unique flux on each
-side of each balance. Structural ties can leave the catalog empty even when
-a finite positive steady state exists. `active_fluxes` selects original columns
-by index or flux name, defaults to all columns, and accepts an empty selection
-for the binding-only limit.
-
-Explicit `qcat` selects independent rows of this active stoichiometric
-matrix to form `S`. The chart uses the same conserved totals, fluxes and
-rate-parameter order as the physical definition.
-The reduced dynamics are
+The rate law and the total dynamics are
 
 $$
-\dot q_{cat}=Sv,\qquad \dot w=0.
+\log v = \Pi\log x + F\log k+F_0,\qquad \dot q = \Gamma v.
 $$
 
-### Binding-Catalysis Fixed-Point Layer
+`q_picked` identifies the input total rows when the supplied stoichiometric
+matrix is compressed. `active_fluxes` selects original columns by index or
+name. The full set is the default. An empty selection gives the binding-only
+limit. A positive steady flux must satisfy every active balance. A one-sided
+row or an incompatible joint positive support leaves the catalog empty.
 
-`get_steady_state_regimes(model)` enumerates `SteadyStateRegime` objects for the
-active physical reactions. Each cell is labelled by a dominant species in
-each `w` row and the positive and negative winning flux in each active
-balance. Both the labels and the ordering of `(w,K,k)` are independent of
-the choice of `qcat`. The species equations can be rectangular. A regular
-cell gives an affine species map on its compatible parameter domain.
-Singular cells retain the projected parameter conditions.
-
-With explicit `qcat`, `get_dynamic_regimes(model)` returns the separate
-`BncRegime` catalog, pairing full binding charts with independent-row
-catalysis charts. Its `qcat` dominance boundaries can split a physical cell.
-Additional physical balance rows can also restrict a dynamic cell. Its IDs,
-including the result of `get_dynamic_regime_index(model, bind, cat)`, index the dynamic graph, stability, linear
-control and restricted-region routines. Regular dynamic cells yield
-expressions for `x`, `qcat` and `v`.
-
-`get_affine_wKk2v` composes `get_affine_wKk2xk` with
-`get_affine_xk2v(get_catalysis_regime(rgm))`, reusing the existing species-map
-cache rather than storing another map. If these maps return `(A,a)` and
-`(Z,z)`, the flux map is `(Z*A,Z*a+z)`. With $n_x$ species, $n_k$ independent
-rates, $n_v$ fluxes, and $n_p$ external `wKk` parameters, the two factors have
-shapes $(n_x+n_k)\times n_p$ and $n_v\times(n_x+n_k)$; the result has shape
-$n_v\times n_p$. The existing rate coordinates are selected as rows of `A`,
-so composition also handles shared rates and nonzero `F0` without adding
-parameter columns. This is a finite flux prediction only for regular BNC
-regimes. A nullity-one species map supplies compatibility/directional data
-rather than a finite solution for species or fluxes.
-
-D-stability is classified from `H_bd` with `judge_dstable`:
-
-$$
-H^{bd}=P\Pi H_{q_{cat}}.
-$$
-
-`judge_dstable(...)` and `is_dstable(rgm)` return `true`, `false`, or `missing`.
-For a `BncRegime`, `true` certifies D-stability of `H_bd`; `false` means that
-`H_bd` is not D-stable. A negative result does not establish instability of the
-entire regime or of every parameter point in it. `missing` means that no
-certificate was obtained. Internally, `nothing` is reserved for an uncomputed
-cache entry. For a pure `BindRegime`, `is_dstable` returns `true` as a
-binding-only compatibility convention; this does not classify any catalysis
-subsequently attached to that binding regime.
-
-The former `is_stable(rgm)` query is a deprecated forwarding alias for
-`is_dstable(rgm)`. `judge_stability!`, `stability_code`, and the `stable=` regime
-filter retain their names and refer to this D-stability classification.
-`stability_code(rgm)` maps `true`, `false`, and `missing` to `1`, `-1`, and `0`,
-respectively. `BncControl.stable` separately reports Hurwitz stability of its
-specific linear state matrix, and finite steady-state root stability labels
-retain their pointwise meaning.
+Each physical cell takes the closures of its strict choices in `(log x,log k)`.
+The map to parameters reads the winning conserved species terms, the binding
+equations, and the original rate coordinates. A regular cell has a single
+affine species solution on its parameter image. A singular cell can have
+multiple species solutions and additional compatibility equations. Structural
+dominance ties can preclude a strict cell even when a finite steady state exists.
 
 ### Stability of a physical dominance regime
 
@@ -302,8 +112,7 @@ retain their pointwise meaning.
 the conserved leaf at fixed `w,K,k`. A certificate applies to positive steady
 states sufficiently deep in the given dominance regime. Existence and
 stability at a specified finite parameter point belong to
-`finite_steady_states`. The physical query uses the original binding totals
-and requires no choice of `qcat`.
+`finite_steady_states`. The physical query uses the original binding totals.
 
 Let $m$ be the rank of the active stoichiometric matrix. The binding
 assumptions include nonnegative conservation rows, $NL^\top=0$ and
@@ -353,8 +162,7 @@ negative powers to the other side. An independent subset of the rows of
 a common species monomial on the positive orthant. HomotopyContinuation.jl
 tracks the total-degree paths and tests finite endpoints with interval
 certificates. The solver checks candidate concentrations against every
-original binding, conservation and active flux-balance equation. Every
-choice of `qcat` uses the same physical model.
+original binding, conservation and active flux-balance equation.
 
 Each returned candidate has physical residuals and an `isolation` field.
 `:isolated` denotes a positive real zero enclosed by a uniqueness certificate
@@ -371,268 +179,38 @@ reduced dynamics, so conserved directions do not add artificial zero
 eigenvalues. When the stoichiometric leaf has dimension zero, the Jacobian
 is the empty matrix, its determinant is one, and stability is vacuous on
 that leaf. Poor conditioning or unresolved real parts can make the
-classification indeterminate. The affine maps and D-stability certificates
-of dominance regimes remain separate queries.
+classification indeterminate. The certificate for a dominance regime is a separate query.
 
-### Linear BNC Control Layer
+### Constrained regime analysis
 
-`src/BncControl.jl` provides public control-oriented summaries built on top of a
-`BncRegime`. The state is `log(q_cat)`, inputs are selected from
-`wKk_symbol(rgm)`, and outputs are selected from either `x_symbol(rgm)` or
-`q_cat_symbol(rgm)`.
+`ParameterCoordinates` embeds independent log parameters as `z=F*y+F0`.
+`ParameterConstraints` adds equality and inequality rows. The default
+free-variable basis retains names and scales of the independent parameters.
+An orthonormal basis is also available. Rows in a condition triple `(C,b,h)`
+have the form `C*z+b=0` for the first `h` rows and `C*z+b≥0` thereafter.
 
-The local model is:
+`analyze_regimes` owns its constraints, selected source catalog, restricted
+snapshots and numerical cache. It uses binding regions in `:qK` and physical
+steady-state regions in `:wKk`. For a catalytic model the latter is the
+default. Original source IDs survive restriction. `analysis[id]` resolves that
+ID. `update_constraints!` builds the replacement snapshots before installing
+them, increments the version, and invalidates numerical results. Updating the
+model definition invalidates the analysis.
 
-$$
-\delta\dot q_{cat}=A\delta q_{cat}+B\delta u,\qquad
-\delta y=C\delta q_{cat}+D\delta u.
-$$
+`restrict_regime` computes both the closed support and the feasibility of
+strict dominance. Binding uses its joint species/parameter linear program.
+Physical restriction pulls the projected cell back through the parameter map
+using rational CDD geometry. The open-cell check tests the original dominance
+inequalities in joint species/rate and reduced-parameter coordinates. External
+inequalities remain closed. A feasible slice entirely on ties is
+`boundary_only`. `source_nullity` describes the species solution, while
+`parameter_codim` describes the restricted parameter support. Raw polyhedra
+have no source dominance labels and therefore no strict status.
 
-The matrix names follow standard state-space control terminology:
+`get_regimes(analysis; stability=:stable)` filters by the physical source
+certificate. Geometry and strictness filters describe each restricted snapshot.
 
-- `A`: state/system/dynamics matrix,
-- `B`: input/control matrix,
-- `C`: output/observation matrix,
-- `D`: direct-feedthrough/direct-transmission matrix.
-
-The public constructor is:
-
-```julia
-linear_control_model(rgm; input=:all, output=:x, timescale=:identity)
-```
-
-`timescale=:identity` uses the regime derivative directly. A positive vector can
-be supplied to row-scale `A` and `B`; physical timescales are not inferred from a
-regime object alone.
-
-The layer also exposes:
-
-```julia
-control_metrics
-controllability_matrix
-output_controllability_matrix
-output_controllability_row
-markov_coefficients
-controllability_gramian
-output_energy
-dynamic_steady_state_gain
-affine_steady_state_gain
-steady_state_gain
-steady_state_invariance
-is_steady_state_invariant
-input_drive
-input_responsiveness
-input_responsive
-compare_input_responsiveness
-```
-
-`steady_state_invariance` has two explicit standards. `standard=:affine`
-checks the exact affine steady-state map of the regime and is the appropriate
-standard for Xiao-style steady-state invariance. `standard=:dynamic_dc_gain`
-checks the state-space DC gain `D - C*(A \ B)`.
-
-Input responsiveness separates generic control quantities from
-project-specific biological criteria. `standard=:direct_feedthrough` uses the
-`D` matrix. `standard=:direct_flux` requires explicit `positive_flux` and
-optional `negative_flux` selectors and is implemented through `input_drive`;
-the package does not infer circuit-specific flux signs from species names.
-`standard=:output_reachability` supports `direction=:any`, `:positive`, and
-`:negative`. `standard=:gramian` supports energy-like and amplitude-like
-threshold semantics through `threshold_scale`.
-
-`hbd_source(rgm)` and `get_H_bd_info(rgm)` expose whether the BNC dynamic
-derivative came from exact regime derivatives or numerical binding derivatives.
-This provenance is important for singular binding regimes. Note that
-`get_dynamic_regimes(...; singular=false)` filters matched-regime nullity; it does not imply
-that the underlying binding derivative was exact.
-
-### Constrained Regime Analysis Layer
-
-`src/RegimeConstraints.jl` provides analysis-time parameter constraints and
-constrained multistability summaries. This layer does not mutate `Bnc` or
-replace the model's regime caches. A constraint family is passed explicitly to
-restriction, overlap, and sampling functions.
-
-The constrained analysis layer separates four objects:
-
-```julia
-ParameterCoordinates
-ParameterConstraints
-RestrictedRegime
-RegimeAnalysis
-```
-
-`ParameterCoordinates` stores the affine relation from reduced analysis coordinates
-to original chart coordinates:
-
-$$
-z = F y + F_0.
-$$
-
-This is the package-level representation of biological parameter
-identification such as "these degradation rates are the same reduced
-parameter." It preserves the measure convention used by constrained R-index
-calculations. `map`/`groups` are user-facing constructors; direct `F,F0` input is
-available for advanced affine charts.
-
-`ParameterConstraints` stores additional equality/inequality rows after the
-coordinates have been chosen. By default, constraints attached to a
-`ParameterCoordinates` are interpreted in the reduced coordinates. Use `symbols=:original` to write
-constraints in the original chart and pull them back through `F,F0`.
-
-`RestrictedRegime` separates weak-closure geometry from open-cell dominance
-semantics. Its existing `feasible`, `dim`, and `full_dim` fields describe
-$\overline R\cap S$, preserving their original meaning. The fields
-`strict_feasible`, `strict_asymptotic`, and `boundary_only` describe whether the
-selected open dominance cell survives the restricted chart. These fields are
-`nothing` for `restrict_polyhedron`, because an arbitrary polyhedron has no
-dominance-row provenance.
-
-The older matrix constraint convention remains supported: the first `nullity`
-rows are equalities and later rows are inequalities.
-
-All flattened linear conditions use the same positional contract. For a triple
-`(C, C0, nlt)`, the first `nlt` rows mean $Cz+C_0=0$ and the remaining rows
-mean $Cz+C_0\geq 0$. Combining condition blocks first gathers and checks all
-equalities, then places every inequality after them. Dependent compatible
-equalities are reduced to an independent set; incompatible equalities produce
-the canonical empty condition $0z-1\geq 0$. Empty polyhedra are ordinary
-infeasible scientific results, while unexpected polyhedral-backend exceptions
-propagate to the caller. A canonical empty condition is different from
-`nothing`: the former is a computed empty scientific set, while the latter can
-mean unmaterialized data or that a chart/interface representation is not
-available for the current nullity.
-
-`ParameterChart` is a compatibility type alias for `ParameterCoordinates`;
-`parameter_chart(...)` is a deprecated forwarding constructor. Neither defines
-a second coordinate implementation. The embedding has full column rank: it
-identifies, fixes, or reparameterizes existing axes rather than adding
-independent parameter directions.
-
-Default coordinate selection:
-
-- binding-only analysis uses `:qK`;
-- BNC/catalysis analysis uses `:wKk`.
-
-The public functions are:
-
-```julia
-parameter_coordinates
-parameter_constraints
-analyze_regimes
-update_constraints!
-calc_R
-restrict_polyhedron
-restrict_regime
-restrict_regimes
-stable_regime_intersections
-multistability_profile
-multistability_R_index
-is_full_dimensional
-```
-
-Strictness is checked after the parameter-chart pullback in a joint
-state--parameter system. Binding `:qK` restrictions use the state variable
-`x`, the dominance rows `C_x*x + C0_x`, and the link
-`get_affine_x2qK(x) = z`. BNC `:qKk` and `:wKk` restrictions use `xk` and the
-original binding/catalysis dominance rows. The `:qKk` link is
-`get_affine_xk2qKk(xk) = z`; the `:wKk` link equates
-`get_affine_xk2wKk̃k(xk)` with `get_affine_wKk2wKk̃k(z)`. This formulation
-also covers singular regimes without reconstructing provenance from projected
-closure rows. Catalysis balance and fixed-point relations enter the `:wKk`
-link; the established `:qKk` contract remains dominance consistency without
-additional catalysis-balance equalities. User inequalities remain non-strict.
-
-Finite strict feasibility maximizes one shared margin `delta` in `[0,1]` over
-all selected dominance rows. Strict asymptotic feasibility is a separate
-homogeneous problem: offsets are removed and every dominance margin must be at
-least one along the same recession direction. Clarabel solves both LPs
-silently; only optimal/near-optimal feasible statuses are accepted, infeasible
-statuses return `false`, and unexpected solver statuses are errors.
-
-`restrict_regimes` keeps closure-compatible defaults: its strict filters are
-`nothing` unless requested. `stable_regime_intersections` excludes
-boundary-only candidates by default. `multistability_profile` uses
-`strict_feasible=true` in `mode=:finite_region` and
-`strict_asymptotic=true` in `mode=:asymptotic_R`.
-
-`multistability_profile` samples the constraint region first, then counts how
-many D-stability-certified restricted BNC regimes contain each accepted sample.
-The retained `stable_*` field names and `stable_regime_intersections` refer to
-that certificate; they do not turn a negative or undetermined certificate into
-a pointwise instability claim. This makes the R-index denominator explicit:
-`denominator=:constraint_region`.
-
-`multistability_profile(...; mode=:asymptotic_R)` strips offsets and samples
-recession-cone membership, returning `denominator=:constraint_cone`.
-`multistability_R_index` is the report-oriented wrapper that defaults to
-`mode=:asymptotic_R`. It returns deterministic regime counts together with
-`stable_count_histogram`, `R_exact_stable_count`,
-`R_atleast_stable_count`, and `stderr_atleast_stable_count`. Its
-`closure_full_dim_regimes` field is a broad diagnostic count of all feasible
-full-dimensional restricted BNC closures; `full_dim_regimes` remains its
-backward-compatible alias. Stable counts, pair intersections, and stable-count
-R-index fields also use the mode-appropriate strict filter.
-
-`bnc_regime_diagnostics(model)` reports on the physical steady-state catalog.
-`dynamic_regime_diagnostics(model)` reports on construction of the matched
-dynamic catalog, including inconsistent singular inner-affine directions and
-the counts of feasible and infeasible Cartesian pairs.
-
-### `RegimeAnalysis` ownership and lifecycle
-
-`src/RegimeAnalysis.jl` owns a selected source catalog, a copied constraint
-family, eagerly computed `RestrictedRegime` snapshots, and a numerical cache.
-Original regime IDs survive restriction; `analysis[id]` selects by that source
-ID, rather than by position in a filtered vector. Supported high-level
-coordinate families are binding `:qK` and dynamic matched regimes in `:wKk`.
-For physical steady-state cells, `calc_R(model; regimes=cells)` measures
-their projected `:wKk` union and preserves their physical IDs. The lower-level
-restriction API also has `:qKk` support.
-
-`analyze_regimes` accepts a `Bnc`, binding/BNC/catalysis regime, or the
-model's current `CatalysisData`. A catalysis selection expands to matching BNC
-regimes. It rejects `SIMOPaths`, whose support uses the projected base space;
-`calc_R(paths)` measures those supports directly.
-
-`update_constraints!` constructs the new restricted geometry before replacing
-the current constraint version, then increments `version` and clears numerical
-caches. Old snapshots and `RResult` values retain their version. Analyses also
-record `Bnc._definition_revision` and reject stale access after supported model
-changes. This guard does not make arbitrary mutation of model fields safe.
-The source model and returned cache objects should be treated as frozen.
-
-## Public API Conventions
-
-The maintained API favors explicit function names and clear keyword semantics.
-
-### Regime Queries
-
-New code should prefer full names:
-
-```julia
-get_binding_regime(model, index_or_perm)
-get_binding_regimes(model; singular=nothing, asymptotic=nothing)
-get_binding_indices(model; singular=nothing, asymptotic=nothing)
-get_binding_perms(model; singular=nothing, asymptotic=nothing)
-
-get_catalysis_regime(model, index_or_perm)
-get_catalysis_regimes(model; asymptotic=nothing)
-get_catalysis_indices(model; asymptotic=nothing)
-get_catalysis_perms(model; asymptotic=nothing)
-
-get_steady_state_regime(model, id)
-get_steady_state_regimes(model; singular=nothing, stability=nothing)
-
-get_dynamic_regime(model, id)
-get_dynamic_regime(model, bind, cat)
-get_dynamic_regime_index(model, bind, cat)
-get_dynamic_regimes(model; feasible=true, stable=nothing)
-```
-
-`get_regime(model, ...)` is a binding-regime convenience alias.
-`get_bnc_regime(model, id)` and `get_bnc_regimes(model)` remain physical
-lookup and enumeration aliases. An integer ID belongs to its source catalog.
+## Public API conventions
 
 ### Return Shape
 
@@ -674,32 +252,6 @@ use the Symbol mode.
 Symbolic and display functions continue to use `log_space::Bool`, because this
 is a display toggle rather than a coordinate-space mode.
 
-### Filtering and Search
-
-Filtering APIs use tri-state filters:
-
-```julia
-singular=true/false/nothing
-asymptotic=true/false/nothing
-feasible=true/false/nothing
-stable=true/false/nothing
-```
-
-On the physical catalog, `stability=:stable`, `:unstable` or `:unknown`
-selects the matching result of `regime_stability`. Omitting this filter
-skips the certificate calculation. On the dynamic catalog, `stable=true`
-and `stable=false` select positive and negative `is_dstable` certificates,
-respectively. Undetermined D-stability results are retained when `stable`
-is `nothing`.
-
-Assignment and search APIs use:
-
-```julia
-asymptotic_only=true/false
-```
-
-A single function should not expose both `asymptotic` and `asymptotic_only`.
-
 ### Recalculation and Tolerances
 
 Cache refresh uses:
@@ -722,44 +274,14 @@ raise an `ArgumentError` that names `recompute`, `reltol`, or `abstol` as the
 replacement. They are not silently translated, including on cached or empty
 fast paths.
 
-## Caches and Initialization
+## Caches and initialization
 
-The explicit cache-building entry points are:
-
-```julia
-ensure_binding_regimes!(model)
-ensure_catalysis_regimes!(model)
-ensure_bnc_regimes!(model)
-ensure_regime_data!(rgm)
-```
-
-They define the cache boundaries behind public getters:
-
-- `ensure_binding_regimes!` calls `find_all_regimes!`.
-- `ensure_catalysis_regimes!` calls `find_catalysis_regimes!`.
-- `ensure_bnc_regimes!` calls `match_regimes!` for the physical catalog.
-- `get_dynamic_regimes` builds matched dynamic cells on the explicit chart.
-- `ensure_regime_data!` materializes affine maps and conditions.
-
-Maintenance rules:
-
-- Getters may trigger lazy construction.
-- Expensive recomputation should be guarded by `recompute` or explicit function
-  calls.
-- Regime objects cache expensive affine and condition fields.
-- The binding graph lives on `Bnc`; the catalysis graph lives on
-  `CatalysisData`; the Bnc graph is not cached. The binding qK classifier lives
-  on its graph object.
-- `Bnc._regimes_affine_lock` protects top-level binding, catalysis, and Bnc
-  regime construction. Regime-level condition, stability, and legacy volume caches do
-  not have a uniform object lock. Concurrent first materialization therefore
-  requires the subsystem-specific contract documented below.
-- During threaded affine seed analysis, each vertex publishes its resolved
-  `NρCacheEntry` through a per-vertex slot. The shared Nρ dictionary is accessed
-  only through locked helpers until the threaded build has completed.
-- A constructed model is treated as frozen. Direct mutation of `N`, `L`,
-  symbols, regime permutations, or path vectors bypasses cache invalidation;
-  catalysis changes must use `update_catalysis!`.
+Binding regimes, their graph and the physical steady-state catalog are built on
+demand. The model's regime lock protects catalog initialization. Binding
+vertices share an inverse cache for affine seeds. Their immutable winner
+tuples identify graph nodes. Physical cells use model-local IDs. Supported
+changes to catalysis go through `update_catalysis!`. Direct field mutation
+bypasses invalidation.
 
 ## Exact Numeric and Hyperplane Identity
 
@@ -775,72 +297,13 @@ lifetime.
 hash semantics; independently constructed but identical hyperplanes receive
 the same pool identifier.
 
-## Regime Graphs
+## Regime graphs
 
-`RegimeGraph` stores adjacency between regimes. Each node is a regime; each edge
-stores one or more separating hyperplanes in named coordinate charts.
-
-Common charts:
-
-- binding graph: `:x`, `:qK`;
-- catalysis graph: `:v`, `:xk`;
-- Bnc graph: `:xk`, `:qKk`, `:wKk`.
-
-Callers use Symbol chart names rather than fixed integer slots.
-Chart availability is edge-local: `(0, 0)` in an edge's chart slot means that
-no valid interface representation exists in that chart. For Bnc graphs, xk is
-the authoritative adjacency. A qKk interface can be absent because the
-underlying binding map is singular or lacks a qK interface. For a wKk
-interface, a regular endpoint is preferred. A nullity-one endpoint is used
-only when the source facet is transverse to its free species direction and
-the physical parameter normal is nonzero. Parallel, higher-nullity, and
-zero-normal cases keep their native xk edge without a wKk hyperplane slot.
-Although Bnc `neighbors` are built from xk adjacency, the generic
-`get_neighbor_graph(grh)` prefers qKk for a Bnc graph and therefore omits
-xk-only edges. Use `get_neighbor_graph_xk(grh)` for the complete stored Bnc
-adjacency.
-
-Parameter interfaces use ordinary affine substitution only for regular
-regimes. At nullity one, `H, H0` contain oriented adjugate data: contracting
-with a facet transverse to the free species direction recovers the
-compatibility support, without adding the source intercept or explicit rate
-term again. A facet parallel to that direction requires additional affine
-elimination and may have no single-hyperplane chart representation. The
-[affine-interface derivation](docs/affine_edge_projection.md) gives the
-regular, singular, and adjacent-row-update formulas and separates support
-from parameter-crossing orientation.
-
-The binding and BNC branches share `_affine_facet_coefficients`: regular
-contractions include the explicit parameter coefficients and intercept,
-whereas nullity-one contractions keep only the adjugate compatibility data.
-The BNC conversion validates transversality using `H_inner` before the
-physical parameter map. It does not run general affine elimination for
-parallel or higher-codimension images. A singular-only stored hyperplane is
-a compatibility support, not a guarantee of an oriented parameter crossing.
-
-Relevant files:
-
-- `src/BindingRegimeGraph.jl`
-- `src/CatalysisRegimeGraph.jl`
-- `src/BncRegimeGraph.jl`
-- `src/Mathcore/perm_graph_core.jl`
-
-`get_regimes_graph!(model)` always returns the fulfilled binding graph with its
-available x- and qK-space interface data. `get_edge(graph, from, to)` reads the
-same graph. Neither API has a `full` mode; supplying the retired keyword raises
-a migration error that tells the caller to remove it.
-
-`get_catalysis_regimes_graph!` caches the catalysis graph on `CatalysisData`.
-`dynamic_regime_graph(model)` builds the explicit chart's matched-regime graph
-on each call. Node IDs are resolved by `get_dynamic_regime(model, id)`. With a nontrivial catalysis `F/F0` map, it builds feasible xk
-polyhedra and tests all candidate node pairs for codimension-one intersection,
-so that branch contains an explicit quadratic pair loop.
-CDD supplies the discovered interface geometry. Before chart conversion,
-the graph matches that plane to an original source `xk` inequality when
-possible and restores its rational coefficients and original `ExactLogExpr`
-offset. This preserves exact log-term cancellations instead of carrying a
-rationalized floating-point intercept into the affine map. Unmatched
-interfaces retain the numerical plane; discovery itself remains numerical.
+The binding graph stores adjacency in species coordinates and available
+interfaces in binding-parameter coordinates. `get_regimes_graph!(model)`
+builds this graph. An edge can have a species facet even if a singular
+binding map prevents a parameter-space interface. The compiled binding
+classifier uses the available `:qK` interfaces.
 
 ### Physical steady-state adjacency
 
@@ -854,8 +317,10 @@ $\dim\ker F$ from the augmented dimension gives the physical source
 dimension. The largest nonempty cell dimension defines the top dimension.
 Lower-dimensional cells retain their catalog IDs and stay isolated.
 
-The catalog enumerates compatible winners. For weighted comparisons, the
-initial search uses a zero margin cutoff. A candidate is a finite open
+The catalog enumerates compatible winners. Weighted comparisons use the same rational
+logarithms throughout the search. The common denominator of the weights
+bounds the minimum positive cycle sum, providing a strict search margin
+that also retains very narrow cells. A candidate is a finite open
 cell if the strict inequalities admit a common positive slack,
 checked by relative dimension with rational CDD. The homogeneous
 asymptotic test uses the existing linear program.
@@ -914,17 +379,11 @@ that regime.
 with `x=...` first maps through `x2qK`.
 
 `matching_steady_state_regimes(model; logwKk=z)` returns every physical
-cell containing the parameter point in its closed image.
-`matching_dynamic_regimes(model; logwKk=z)` returns every feasible matched
-cell whose projected conditions accept the point. Both return regime objects
-in catalog order, including boundary and singular matches by default. The
-physical check uses rational geometry at zero tolerance. The dynamic check
-uses floating-point conditions with an absolute tolerance of `1e-8`.
-The optional `max_nullity` limits the nullity of the species equations for
-physical cells and the number of parameter equalities for dynamic cells.
-`assign_bnc_regime_wKk` and `assign_dynamic_regime_wKk` retain the
-first-match integer convention, including zero for no match, with
-`max_nullity=0` and `tol=1e-8` by default.
+cell containing the parameter point in its closed image, including shared
+boundaries and singular cells. The zero-tolerance default uses the same
+rational geometry as the graph. `max_nullity` can restrict species nullity.
+A membership result describes a dominance branch. Finite positive roots
+are obtained from `finite_steady_states`.
 
 ## qK <-> x Numerical Layer
 
@@ -961,45 +420,16 @@ codes. `warn_on_maxiters` controls an additional warning only. The
 `method=:regime` / `use_vtx=true` affine predictor is explicitly outside this
 finite-equilibrium postcondition.
 
-## Catalysis Dynamics Layer
+## Physical trajectories
 
-`src/catalysis_dynamics.jl` owns simulation code that depends on the catalysis
-layer:
-
-- `catalysis_logx`: full x-space catalysis ODE in log coordinates;
-- `qcat_traj_cat`: lower-level reduced qcat ODE returning `(t, states)`;
-- `trajectory_matrix`: conversion from saved state vectors to a plotting matrix;
-- `simulate_catalysis_trajectory`: physical trajectories from `x0` or `q0`,
-  and reduced trajectories from explicit-chart `logqcat0` or `qcat0`;
-- `simulate_adaptation`: adaptation-circuit convenience wrapper built on top of
-  `simulate_catalysis_trajectory`.
-
-The physical trajectory integrates in log-species coordinates with the original
-total derivatives `Γ*v` and fixed binding constants. `physical_binding(model)`
-provides the original binding coordinates. An explicit chart lends its physical
-binding view for queries and solves. Catalytic definition changes go through
-the owning model's `update_catalysis!`. Linear species `x0`
-supply `q0=L*x0`; when `K` is specified, these pools equilibrate before
-integration. Linear `q0` is interpreted in the original binding-total
-order. A scheduled `time => Δq` in `total_steps` adds a signed amount to
-those pools. At that time the solver re-equilibrates at the same `K` and
-saves both sides of the jump. Returned `q` and `x` are physical totals and
-species in their original orders for every choice of `qcat`.
-
-The reduced-coordinate entry accepts combined `logwKk`/`wKk` or split
-`w`, `K`, and independent `k`. Parameter sources may vary with time.
-
-`simulate_catalysis_trajectory(...).diagnostics` records the solver `retcode`,
-whether the integration was successful, whether it reached the requested final
-time, and the `maxiters` value used for the solve. This keeps SciML warnings
-visible while giving report scripts a structured way to audit them. A failed
-inner `qK -> x` binding solve always terminates the integration; it is never
-replaced by a zero derivative or reported as a successful plateau.
-
-`simulate_adaptation(...).diagnostics` forwards these same underlying trajectory
-diagnostics. Its separately reconstructed species observations may contain
-`NaN` when a postprocessing binding solve fails; the ODE success flag does not
-certify every value in `logobserve`.
+`simulate_catalysis_trajectory` integrates the log species while preserving
+binding equilibrium at fixed `K` with total derivatives `Γ*v`. Initial
+conditions use either physical species `x0` or total amounts `q0` in their
+original order. With supplied `K`, species inputs equilibrate at fixed
+`L*x0` before integration. A scheduled `time => Δq` in `total_steps`
+adds signed amounts to those pools and re-equilibrates them at the same
+binding constants. Both sides of the jump are saved. The trajectory reports
+physical species, totals and integrator diagnostics.
 
 ## Regime Measures and Numerical Backends
 
@@ -1023,14 +453,11 @@ recession-cone solid angle in independent logarithmic coordinates. With
 `asymptotic=true` with a box intersects the homogenized supports with that box.
 The denominator is the allowed external domain under the same convention.
 
-`calc_R(model)` measures the physical catalog on every catalytic model,
-including one with a dynamic `qcat` chart. It integrates the union of the
-selected `(log w, log K, log k)` projections and returns estimates keyed by
-the physical IDs. When both catalytic catalogs exist, an integer selection
-requires `catalog=:steady_state` or `catalog=:dynamic`. Regime objects
-identify their catalog directly. Binding objects select binding coverage in
-`:qK`. Use `catalog=:dynamic` to select matched pairs by a binding
-component, or `coordinates=:qK` to use binding IDs on a catalytic model.
+`calc_R(model)` measures the physical catalog of a catalytic model. Binding
+objects or `coordinates=:qK` select binding coverage. The explicit catalog
+names are `:steady_state` and `:binding`. Projections that overlap count once
+in the union. `per_region` retains the source IDs. A fraction applies to the
+specified sampling domain and coordinate measure.
 
 `src/RegimeMonteCarlo.jl` implements the default `method=:monte_carlo`. It
 counts union membership directly using a shared deterministic sample stream,
@@ -1082,55 +509,15 @@ These queries use the floating-point CDD backend and linearity detection.
 Exact model coefficients do not turn them into exact-arithmetic dimension
 certificates. They normalize copies rather than mutating the caller's polyhedra.
 
-Graph queries use native dominance geometry: binding `:x`, catalysis `:v`
-(or explicitly `:xk`), and BNC `:xk`, before catalytic steady-state balance.
-Projected parameter charts are excluded from this query because singular maps
-can change facet dimensions. A generic polyhedron graph does not retain its
-source polyhedra and cannot answer the graph query; use the polyhedron helpers
-with the original inputs.
+Binding graph recession diagnostics use the native species facets. Physical
+graph wall dimensions and images use the rational source construction above.
+SIMO also imposes a scan-specific recession condition on binding paths.
 
-`src/utils/recession_graph.jl` derives temporary edge-style dictionaries and
-short-lived source-polyhedron reuse. It retains no extra model-level geometry
-cache. Model-backed graph views with `asymptotic=true` exclude interfaces whose
-recession dimension is below their own finite interface dimension. Ordinary
-regime plots draw those interfaces dashed and the rest solid. `edge_linestyle`
-can override presentation. The decision uses `interface_full_recession`, not
-`kind` alone: a recession boundary of a full-dimensional cone can still be
-full-dimensional in its own facet. Generic polyhedron graphs default to solid
-edges and reject source-based asymptotic filtering. Custom shortcut edges
-without stored native facets likewise default to solid and are rejected by
-`asymptotic=true`. Vector edge labels/styles follow the original graph edge
-order; filtering preserves their edge identity.
+## Symbolic layer
 
-SIMO uses the stronger, scan-specific condition described below. These policies
-must remain separate from `is_asymptotic(regime)` and from `calc_R`'s choice of
-finite or recession measure. The geometric reasoning and finite-width strip
-example are in [the fiber design](docs/fiber_chamber_design.md#recession-facets-and-asymptotic-path-pruning).
-
-## Symbolic Layer
-
-`src/symbolics.jl` includes the symbolic implementation:
-
-- `symbolic_symbols.jl`: symbol accessors;
-- `symbolic_renderers.jl`: expression and condition rendering;
-- `symbolic_api.jl`: public symbolic functions;
-- `symbolic_paths.jl`: SIMO path symbolic helpers.
-
-Common public APIs:
-
-```julia
-show_condition_x(...)
-show_condition_qK(...)
-show_condition_xk(...)
-show_condition_qKk(...)
-show_condition_wKk(...)
-show_expression_x(...)
-show_expression_qK(...)
-show_expression_qcat(...)
-show_catalysis_dynamics(...)
-```
-
-Symbolic rendering uses `log_space::Bool` for display mode.
+`src/symbolics.jl` includes shared symbol accessors, condition renderers,
+physical dominance labels and binding/SIMO helpers. The log/linear display
+choice is controlled by `log_space`.
 
 ## Fiber/Chamber and SIMO Workflow
 
@@ -1326,164 +713,20 @@ Maintenance notes:
 - The extension can later be split into Makie-only and GraphMakie-specific
   extensions.
 
-## Source Loading Order
+## Source map
 
-`src/BindingAndCatalysis.jl` is the module entry point. Its load order is:
+| Area | Entry files |
+| --- | --- |
+| Binding model and catalog | `BindingAndCatalysis.jl`, `BindingRegime.jl`, `RegimeCore.jl` |
+| Physical catalytic definition, cells and projection | `steady_state_catalysis.jl`, `steady_state_regimes.jl`, `steady_state_projection.jl` |
+| Physical adjacency and stability | `steady_state_graph.jl`, `steady_state_stability.jl` |
+| Finite equilibria and trajectories | `finite_steady_states.jl`, `finite_steady_state_diagnostics.jl`, `catalysis_dynamics.jl` |
+| Restrictions, analysis and coverage | `RegimeConstraints.jl`, `RegimeAnalysis.jl`, `RegimeIntegration.jl`, `RegimeMonteCarlo.jl` |
+| Binding graphs and point assignment | `BindingRegimeGraph.jl`, `regime_assign.jl` |
+| Fibers and binding paths | `FiberChamber.jl`, `SIMO.jl` |
 
-1. Dependencies and exact numeric types.
-2. `volume_calc.jl`, `RTypes.jl`, and shared core types.
-3. `Bnc`, `CatalysisData`, `BindRegime`, and `Regimes` struct definitions.
-4. `steady_state_catalysis.jl` and `initialize.jl`.
-5. Mathcore files:
-   - `find_matrix_vertex.jl`
-   - `d_stable.jl`
-   - `perm_graph_core.jl`
-   - `matrix_inverse.jl`
-   - `graph_propagate.jl`
-6. Numerical and assignment layers:
-   - `helperfunctions.jl`
-   - `qK_x_mapping.jl`
-   - `catalysis_dynamics.jl`
-   - `regime_assign.jl`
-   - `volume_calc_impl.jl`
-   - `numeric.jl`
-7. Regime APIs:
-   - `RegimeCore.jl`
-   - `BindingRegime.jl`
-   - `CatalysisRegime.jl`
-   - `BncRegime.jl`
-8. Linear BNC control API:
-   - `BncControl.jl`
-9. Graph APIs:
-   - `BindingRegimeGraph.jl`
-   - `CatalysisRegimeGraph.jl`
-   - `BncRegimeGraph.jl`
-   - `utils/recession_geometry.jl`
-   - `utils/recession_graph.jl`
-10. High-level APIs:
-   - `FiberChamber.jl`
-   - `SIMO.jl`
-   - `symbolics.jl`
-   - `RegimeConstraints.jl`
-   - `steady_state_regimes.jl`
-   - `steady_state_stability.jl`
-   - `steady_state_projection.jl` and `steady_state_graph.jl`
-   - `finite_steady_state_diagnostics.jl`
-   - `finite_steady_states.jl`
-   - `RegimeAnalysis.jl`
-   - `RegimeIntegration.jl`
-   - `RegimeMonteCarlo.jl`
-   - `visualize.jl`
-   - `old_api.jl`
-
-New files should be added to the layer they belong to. Avoid introducing early
-files that depend on methods loaded later.
-
-## File Map
-
-### Core Model and Regimes
-
-- `src/BindingAndCatalysis.jl`: module entry, core type definitions, include
-  order.
-- `src/initialize.jl`: model construction, catalysis attachment, cache helpers.
-- `src/RegimeCore.jl`: shared network accessors, regime getters, filters,
-  affine maps, condition accessors.
-- `src/BindingRegime.jl`: binding regime construction, summary, neighbors,
-  legacy volume storage.
-- `src/CatalysisRegime.jl`: catalysis regime construction and conditions.
-- `src/BncRegime.jl`: Bnc regime matching, fixed-point conditions, stability.
-- `src/steady_state_catalysis.jl`: active fluxes and their conserved totals.
-- `src/steady_state_regimes.jl`: joint dominance choices, species maps, and
-  parameter conditions for physical steady-state regimes.
-- `src/steady_state_stability.jl` classifies physical dominance regimes using
-  exact determinant signs and verified inverse-Jacobian bounds.
-- `src/BncControl.jl`: BNC linear control models, control metrics,
-  steady-state invariance, input responsiveness, and H_bd provenance helpers.
-
-### Mathcore
-
-- `src/Mathcore/find_matrix_vertex.jl`: regime enumeration.
-- `src/Mathcore/d_stable.jl`: d-stability classification.
-- `src/Mathcore/perm_graph_core.jl`: permutation graph primitives.
-- `src/Mathcore/matrix_inverse.jl`: exact / sparse affine inverse helpers.
-- `src/Mathcore/graph_propagate.jl`: graph propagation of affine data.
-
-Sparse factorizations are invoked explicitly inside `matrix_inverse.jl`. The
-package does not extend Base's sparse `\`, `/`, or `inv` methods globally.
-
-### Numerical and Assignment
-
-- `src/qK_x_mapping.jl`: qK/x maps and homotopy trajectories.
-- `src/catalysis_dynamics.jl`: full and reduced catalysis ODE simulations.
-- `src/finite_steady_states.jl` constructs and solves the fixed-parameter
-  polynomial system and reports root isolation and path coverage.
-- `src/finite_steady_state_diagnostics.jl` checks the original physical
-  residuals and evaluates the Jacobian on the conserved leaf.
-- `src/regime_assign.jl`: compiled classifiers and assignment.
-- `src/numeric.jl`: qK/x Jacobian numerical helpers.
-- `src/volume_calc.jl`: `Volume` type.
-- `src/volume_calc_impl.jl`: chain-length diagnostics and shared Wilson helper.
-- `src/RTypes.jl`: `REstimate` and `RResult` value types.
-- `src/RegimeAnalysis.jl`: owned restrictions, source revision checks,
-  constraint updates, and versioned cache lifetime.
-- `src/RegimeIntegration.jl`: `calc_R` routing, integration, and measure geometry.
-- `src/RegimeMonteCarlo.jl`: batched direct-membership Monte Carlo for `calc_R`.
-- `src/RegimeConstraints.jl`: analysis-time parameter constraints, restricted
-  regime diagnostics, stable regime intersections, and constrained
-  multistability/R-index sampling.
-
-### Graphs, Symbolics, and Workflows
-
-- `src/*RegimeGraph.jl`: binding, catalysis, and Bnc graph construction.
-- `src/steady_state_graph.jl` builds physical source adjacency and retains the
-  common wall geometry. `src/steady_state_projection.jl` projects tangent
-  spaces and classifies how branches meet in parameter coordinates.
-- `src/utils/recession_geometry.jl`: polyhedron/facet/native-edge diagnostics.
-- `src/utils/recession_graph.jl`: temporary recession edge policy for graph views.
-- `src/FiberChamber.jl` and `src/fiber/core.jl`: variation subspaces, quotient
-  charts, fibers, and conditional slice records.
-- `src/fiber/axis1d_pair_memo.jl`: coordinate-aligned one-dimensional problem,
-  projection caches, and path/pair keys.
-- `src/fiber/axis1d_pair_dag.jl`: pair dependency planning, bottom-up DAG
-  evaluation, one layered parallel scheduler, and compact profiling.
-- `src/SIMO.jl` and `src/simo/*`: SIMO paths and path polyhedra.
-- `src/symbolics.jl` and `src/symbolic/*`: symbolic API and rendering.
-- `src/visualize.jl`, `src/visualization/*`,
-  `ext/BindingAndCatalysisVisualizationExt.jl`: optional visualization.
-- `src/old_api.jl`: compatibility aliases and deprecation wrappers.
-
-## Legacy and Compatibility
-
-`old_api.jl` keeps older terminology and aliases:
-
-- vertex terminology -> regime terminology;
-- legacy `get_mixed_regime` and `get_mixed_regimes` aliases -> explicit dynamic catalog;
-- SISO -> SIMO;
-- `ParameterChart` / `parameter_chart` -> `ParameterCoordinates` /
-  `parameter_coordinates`;
-- volume/R-index entry points -> `calc_R` and `RResult`;
-- qssKk -> wKk;
-- `get_regime` / `get_regimes` binding convenience aliases.
-
-Compatibility policy:
-
-- SISO aliases are kept for notebook/report compatibility, but new code should
-  use SIMO names.
-- `is_stable(rgm)` and the `BncRegime.is_stable` property are deprecated
-  forwarding aliases; maintained code uses `is_dstable(rgm)` and
-  `BncRegime.is_dstable` for the D-stability certificate.
-- Main-branch keyword spellings are not compatibility aliases:
-  `condition_solver`, `recalculate`, `rel_tol`, `abs_tol`, and stability's
-  `return_code` fail with a migration message. Maintained code uses
-  `condition_method`, `recompute`, `reltol`, `abstol`, and the separate
-  `stability_code(...)` function.
-- The retired graph keyword `full` also fails with a migration message; callers
-  simply omit it because the maintained graph has one fulfillment state.
-- Other old aliases may call maintained APIs and issue deprecation warnings
-  through the 1.x maintenance window.
-- New internal code should use maintained names, not legacy aliases.
-- Avoid adding new APIs whose primary style depends on `return_idx`,
-  `return_code`, `return_mask`, `input_logspace`, or `output_logspace`.
+Files are relative to `src/`. Public selectors, compatibility names, package
+extensions and numerical backends are indexed in the user-facing documentation.
 
 ## Development Notes
 

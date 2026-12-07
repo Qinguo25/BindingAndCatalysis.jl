@@ -38,23 +38,14 @@ end
         end
     end
 end
-
-@testset "Physical regime cache survives dynamic chart initialization" begin
+@testset "Physical cache survives binding initialization" begin
     model = minimal_catalysis_model()
-    physical_cell = first(get_bnc_regimes(model))
-    physical_cache = model.BncRegimes
-    physical_diagnostics = bnc_regime_diagnostics(model)
-    @test physical_diagnostics.initialized
+    cell = first(get_steady_state_regimes(model))
+    cache = model.steady_state_regimes
     @test isnothing(model.BindRegimes)
-
     ensure_binding_regimes!(model)
-    @test model.BncRegimes === physical_cache
-    dynamic_cell = first(get_dynamic_regimes(model))
-    @test model.BncRegimes === physical_cache
-    @test bnc_regime_diagnostics(model) === physical_diagnostics
-    @test dynamic_regime_diagnostics(model).initialized
-    @test get_bnc_regime(model, get_idx(physical_cell)) === physical_cell
-    @test get_dynamic_regime(model, get_idx(dynamic_cell)) === dynamic_cell
+    @test model.steady_state_regimes === cache
+    @test get_steady_state_regime(model,cell.idx) === cell
 end
 
 @testset "Concurrent Lazy Regime Cache Initialization" begin
@@ -70,14 +61,6 @@ end
             binding_ok[i] = n_bind_regimes(binding_model) > 0
         end
         @test all(binding_ok)
-
-        graph_model = minimal_catalysis_model()
-        graph_ok = fill(false, n_tasks)
-        Threads.@threads for i in 1:n_tasks
-            graph_ok[i] = !isnothing(get_catalysis_regimes_graph!(graph_model))
-        end
-        @test all(graph_ok)
-
         bnc_model = minimal_catalysis_model()
         bnc_ok = fill(false, n_tasks)
         Threads.@threads for i in 1:n_tasks
@@ -87,8 +70,7 @@ end
         @test all(bnc_ok)
     end
 end
-
-@testset "Concurrent physical and dynamic regime catalogs" begin
+@testset "Concurrent physical and binding catalogs" begin
     if Threads.nthreads() > 1
         # Both catalog builders enter through their public getters on a fresh model.
         model = minimal_catalysis_model()
@@ -99,20 +81,14 @@ end
             wait(start)
             return first(get_catalog(model))
         end
-        physical_task = Threads.@spawn first_cell(get_bnc_regimes)
-        dynamic_task = Threads.@spawn first_cell(get_dynamic_regimes)
+        physical_task = Threads.@spawn first_cell(get_steady_state_regimes)
+        binding_task = Threads.@spawn first_cell(get_binding_regimes)
         take!(ready)
         take!(ready)
         notify(start)
-        physical_cell, dynamic_cell = fetch(physical_task), fetch(dynamic_task)
-
-        # Check the published caches before any getter can rebuild or reattach one.
-        @test model.BncRegimes === physical_binding(model).BncRegimes
-        @test bnc_regime_diagnostics(model).initialized
-        @test dynamic_regime_diagnostics(model).initialized
-        @test model.BncRegimes[get_idx(physical_cell)] === physical_cell
-        @test get_catalysis_network(model).matched_regimes[get_idx(dynamic_cell)] === dynamic_cell
-        @test get_bnc_regime(model, get_idx(physical_cell)) === physical_cell
-        @test get_dynamic_regime(model, get_idx(dynamic_cell)) === dynamic_cell
+        physical, binding = fetch(physical_task), fetch(binding_task)
+        @test model.steady_state_regimes[physical.idx] === physical
+        @test get_steady_state_regime(model,physical.idx) === physical
+        @test get_binding_regime(model,binding.idx) === binding
     end
 end

@@ -1,4 +1,3 @@
-# The solver uses the physical definition shared by every qcat chart.
 function _finite_parameters(value, n, label)
     isnothing(value) && n == 0 && return Float64[]
     value isa AbstractVector || throw(ArgumentError("Provide $label as a vector of positive linear values."))
@@ -112,7 +111,7 @@ function finite_steady_states(model::Bnc; w=nothing, K=nothing, k=nothing,
     isnothing(max_paths) || max_paths >= 0 || throw(ArgumentError("max_paths must be nonnegative."))
     0 <= seed <= typemax(UInt32) || throw(ArgumentError("seed must fit in UInt32."))
     seed = UInt32(seed)
-    cn = _steady_catalysis(model)
+    cn = get_catalysis_network(model)
     w = _finite_parameters(w, size(cn.w_matrix,1), "w")
     K = _finite_parameters(K, cn.bn.r, "K")
     k = _finite_parameters(k, size(cn.F,2), "k")

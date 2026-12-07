@@ -111,15 +111,27 @@ end
 function _analysis_domain_geometry(constraints::ParameterConstraints)
     d = length(constraints.parameter_coordinates.reduced_symbols)
     constraints.compatible || return (; feasible=false, ambient_dim=d, dim=-1, recession_dim=-1, poly=nothing)
+    physical = constraints.coordinate_system === :wKk
+    G, g = if physical
+        _, _, G, g = _constraint_map_exact(constraints)
+        G, g
+    else
+        constraints.reduced_inequality_C, constraints.reduced_inequality_C0
+    end
     if d == 0
-        feasible = all(>=(0), constraints.reduced_inequality_C0)
+        feasible = all(>=(0), g)
         return (; feasible, ambient_dim=d, dim=feasible ? 0 : -1,
             recession_dim=feasible ? 0 : -1, poly=nothing)
     end
-    poly = get_polyhedron(constraints.reduced_inequality_C, constraints.reduced_inequality_C0)
+    poly = physical ? _steady_rational_poly(G, g, 0) : get_polyhedron(G, g)
     feasible = !isempty(poly)
     C, C0, nullity = get_C_C0_nullity(poly)
-    recession_dim = feasible ? dim(get_polyhedron(C, zeros(length(C0)), nullity)) : -1
+    recession_dim = if feasible
+        cone = physical ? _steady_rational_poly(C, zero.(C0), nullity) : get_polyhedron(C, zero.(C0), nullity)
+        dim(cone)
+    else
+        -1
+    end
     return (; feasible, ambient_dim=d, dim=feasible ? dim(poly) : -1, recession_dim, poly)
 end
 
@@ -456,7 +468,7 @@ Its `maxevals` (default 10_000_000), `max_cells` (10_000), `abstol` (1e-4), and
 function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, Function}=nothing,
                 catalog=:auto, kwargs...)
     _check_analysis_current(analysis)
-    _r_check_catalog_selection(catalog, analysis.coordinate_system === :qK ? :binding : :dynamic, regimes)
+    _analysis_coordinates(analysis.model, analysis.constraints, :auto, regimes, catalog)
     ids = _analysis_selected_ids(analysis, regimes; filter)
     constraints = getfield(analysis, :constraints)
     symbols = constraints.parameter_coordinates.reduced_symbols
@@ -478,93 +490,24 @@ function calc_R(analysis::RegimeAnalysis; regimes=:all, filter::Union{Nothing, F
     return result
 end
 
-function _r_check_catalog(requested, actual)
-    requested === :auto || requested === actual || throw(ArgumentError(
-        "The selected object or coordinates use catalog=$actual, incompatible with catalog=$requested."))
-end
-
-function _r_regime_catalog(T, binding_components)
-    T === Union{} && return :auto
-    T <: SteadyStateRegime && return :steady_state
-    T <: BindRegime && return binding_components ? :dynamic : :binding
-    T <: Union{BncRegime,CatalysisRegime} && return :dynamic
-    return :auto
-end
-
-# A typed empty collection retains its catalog. A bare integer never identifies one.
-function _r_selection_catalog(regimes, binding_components)
-    items = regimes isa Union{AbstractVector,Tuple,AbstractSet} ? regimes : (regimes,)
-    kind = _r_regime_catalog(eltype(items), binding_components)
-    kind === :auto || return kind, false
-    eltype(items) <: Integer && return :auto, !isempty(items)
-    has_ids = false
-    for item in items
-        has_ids |= item isa Integer
-        next = _r_regime_catalog(typeof(item), binding_components)
-        next === :auto && continue
-        _r_check_catalog(kind, next)
-        kind = next
-    end
-    return kind, has_ids
-end
-
-function _r_check_catalog_selection(requested, actual, regimes)
-    _r_check_catalog(requested, actual)
-    kind, _ = _r_selection_catalog(regimes, actual === :dynamic)
-    _r_check_catalog(kind, actual)
-end
-
 """
     calc_R(model::Bnc; catalog=:auto, coordinates=:auto, regimes=nothing, kwargs...)
 
-A catalytic model measures the physical steady-state catalog by default, including
-when it has a reduced `qcat` chart. With both catalytic catalogs available, select
-`catalog=:steady_state` or `:dynamic` for integer regime IDs. A binding model or
-`coordinates=:qK` selects binding coverage. Regime objects identify their own
-catalog. Use `catalog=:dynamic` to select matched pairs by a binding component.
+Measure the selected binding or physical steady-state parameter regions.
+A catalytic model defaults to the steady-state catalog. Use `coordinates=:qK`
+or `catalog=:binding` to select binding IDs. Regime objects identify their own
+catalog. An overlap contributes once to the union.
 """
-function calc_R(model::Bnc; constraints=nothing, coordinates=:auto, regimes=nothing,
-                catalog=:auto, kwargs...)
-    catalog isa Symbol && catalog in (:auto, :binding, :steady_state, :dynamic) ||
-        throw(ArgumentError("catalog must be :auto, :binding, :steady_state, or :dynamic."))
-    chart = coordinates isa ParameterCoordinates ? coordinates.coordinate_system : coordinates
-    if chart === :auto && !isnothing(constraints)
-        chart = constraints.coordinate_system
+function calc_R(model::Bnc; constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
+    chart = _analysis_coordinates(model, constraints, coordinates, regimes, catalog)
+    if chart === :wKk
+        return calc_R(_steady_catalysis(model); constraints, coordinates, regimes, kwargs...)
     end
-    chart isa Symbol && chart in (:auto, :qK, :wKk) ||
-        throw(ArgumentError("Model coverage supports :qK and :wKk parameter coordinates."))
-    kind, has_ids = _r_selection_catalog(regimes, catalog === :dynamic)
-    if catalog === :auto && has_ids && model.catalysis isa CatalysisData && chart !== :qK
-        throw(ArgumentError("Integer IDs can name either catalytic catalog. Supply catalog=:steady_state or :dynamic, or pass regime objects."))
-    end
-    selected = if catalog !== :auto
-        catalog
-    elseif chart === :qK || isnothing(model.catalysis)
-        :binding
-    elseif kind !== :auto
-        kind
-    else
-        :steady_state
-    end
-    _r_check_catalog(kind, selected)
-    if selected === :binding
-        chart in (:auto, :qK) || throw(ArgumentError(
-            "Binding coverage uses :qK. Use catalog=:dynamic for matched pairs selected by binding components."))
-        axes = coordinates === :auto ? :qK : coordinates
-        analysis = analyze_regimes(model; constraints, coordinates=axes, regimes)
-        return calc_R(analysis; kwargs...)
-    end
-    chart === :qK && throw(ArgumentError("Catalytic coverage uses :wKk coordinates."))
-    isnothing(model.catalysis) && throw(ArgumentError("Catalog $selected requires a catalytic model."))
-    source = selected === :steady_state ? _steady_catalysis(model) : _dynamic_catalysis(model.catalysis)
-    return calc_R(source; constraints, coordinates, regimes, kwargs...)
+    return calc_R(analyze_regimes(model; constraints, coordinates, regimes, catalog=:binding); kwargs...)
 end
 
-function calc_R(object::Union{BindRegime,CatalysisRegime,BncRegime,CatalysisData};
-                constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
-    _r_check_catalog_selection(catalog, object isa BindRegime ? :binding : :dynamic, regimes)
-    analysis = analyze_regimes(object; constraints, coordinates, regimes)
-    return calc_R(analysis; kwargs...)
+function calc_R(regime::BindRegime; constraints=nothing, coordinates=:auto, regimes=nothing, catalog=:auto, kwargs...)
+    return calc_R(analyze_regimes(regime; constraints, coordinates, regimes, catalog); kwargs...)
 end
 
 """
@@ -577,13 +520,11 @@ Measure the union of the selected physical regimes' closed projections in
 log-coordinate `box` gives uniform log-volume, and the default without a box
 uses recession-cone angles. Overlapping projections count once in `result.R`.
 
-`calc_R(model)` uses the physical catalog of a catalytic model. When it also
-has an explicit dynamic chart, use `catalog=:steady_state` for physical IDs.
 """
 function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
     coordinates=:auto, filter::Union{Nothing,Function}=nothing, catalog=:auto, kwargs...)
-    _r_check_catalog_selection(catalog, :steady_state, regimes)
-    _steady_catalysis(cn.owner) === cn || throw(ArgumentError("This physical catalysis definition is stale."))
+    cn.bn.catalysis === cn || throw(ArgumentError("This physical catalysis definition is stale."))
+    _analysis_coordinates(cn, constraints, coordinates, regimes, catalog)
     if coordinates isa ParameterCoordinates
         isnothing(constraints) || throw(ArgumentError("Pass either parameter coordinates or constraints."))
         constraints = parameter_constraints(coordinates)
@@ -592,11 +533,11 @@ function calc_R(cn::SteadyStateCatalysis; regimes=nothing, constraints=nothing,
     end
     isnothing(constraints) && (constraints = parameter_constraints(cn; coordinates=:wKk))
     axes = constraints.parameter_coordinates
-    (axes.model === cn.bn || axes.model === cn.owner) ||
+    axes.model === cn.bn ||
         throw(ArgumentError("Constraints belong to a different model."))
     axes.coordinate_system === :wKk && axes.original_symbols == wKk_symbol(cn) ||
         throw(ArgumentError("Constraints must use the physical wKk parameter order."))
-    cells = get_steady_state_regimes(cn.owner)
+    cells = get_steady_state_regimes(cn.bn)
     selection = isnothing(regimes) ? :all : regimes isa SteadyStateRegime ? (regimes,) : regimes
     ids = _analysis_selected_ids(cells, selection)
     isnothing(filter) || filter!(id -> filter(cells[id]), ids)
@@ -609,51 +550,6 @@ calc_R(r::SteadyStateRegime; regimes=r, kwargs...) = calc_R(r.network; regimes, 
 function calc_R(regimes::AbstractVector{SteadyStateRegime}; kwargs...)
     isempty(regimes) && throw(ArgumentError("An empty selection requires calc_R(model; regimes=regimes)."))
     return calc_R(first(regimes).network; regimes, kwargs...)
-end
-
-function _r_constraint_map(constraints::ParameterConstraints)
-    axes = constraints.parameter_coordinates
-    T = Rational{BigInt}
-    chart = constraints.equality_chart
-    if !isnothing(chart)
-        # Correct pivot coordinates in the chart in which the equality solver
-        # ran, then compose with the user map. This preserves translated and
-        # identified coordinates as well as incidences such as 3a=b.
-        F, F0 = T.(chart.F), T.(chart.F0)
-        C, b = T.(constraints.C), T.(constraints.C0)
-        if chart.original
-            b = b + C * F0
-            C = C * F
-        end
-        m = constraints.nullity
-        E, e = C[1:m, :], b[1:m]
-        basis, offset = T.(chart.basis), T.(chart.offset)
-        # Correct only dependent variables for a free-variable chart. For an
-        # orthonormal chart move in the row space, orthogonal to the slice.
-        _, independent = rref_exact(permutedims(hcat(E, e)))
-        if length(independent) == size(basis, 1) - size(basis, 2)
-            equations = E[independent, :]
-            directions = if isnothing(chart.free_columns)
-                transpose(equations)
-            else
-                pivots = setdiff(1:size(E, 2), chart.free_columns)
-                Matrix{T}(I, size(E, 2), size(E, 2))[:, pivots]
-            end
-            residuals = hcat(equations * basis, equations * offset + e[independent])
-            system = equations * directions
-            solved, pivots = rref_exact(hcat(system, residuals))
-            if pivots == collect(1:size(system, 2))
-                correction = directions * solved[:, size(system, 2)+1:end]
-                basis -= correction[:, 1:end-1]
-                offset -= correction[:, end]
-                G = C[m+1:end, :]
-                return F * basis, F * offset + F0, G * basis, G * offset + b[m+1:end]
-            end
-        end
-    end
-    # Explicit compiled charts and tolerance-based rank reductions retain
-    # the parameterization provided by ParameterConstraints.
-    return T.(axes.F), T.(axes.F0), T.(constraints.reduced_inequality_C), T.(constraints.reduced_inequality_C0)
 end
 
 function _r_raw_regions(polys, ids; constraints=nothing, coordinates=nothing, kwargs...)
@@ -671,13 +567,12 @@ function _r_raw_regions(polys, ids; constraints=nothing, coordinates=nothing, kw
         length(constraints.parameter_coordinates.original_symbols) == d || throw(DimensionMismatch("Constraints do not match the input parameter space."))
         axes = constraints.parameter_coordinates
         symbols = axes.reduced_symbols
-        F, F0, G, g = _r_constraint_map(constraints)
+        F, F0, G, g = _constraint_map_exact(constraints)
         domain = _steady_rational_poly(G, g, 0)
         feasible = constraints.compatible && (isempty(symbols) ? all(>=(0), g) : !isempty(domain))
         regions = map(polys) do p
             exact = polyhedron(hrep(p), CDDLib.Library(:exact))
-            C, b, ne = get_C_C0_nullity(exact)
-            _steady_rational_poly(vcat(C * F, G), vcat(b + C * F0, g), ne)
+            _pullback_exact_poly(exact, F, F0, G, g)
         end
     end
     length(symbols) == (isnothing(constraints) ? d : length(constraints.parameter_coordinates.reduced_symbols)) ||

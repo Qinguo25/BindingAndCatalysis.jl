@@ -1,5 +1,5 @@
 @testset "Immutable Regime And Path Identities" begin
-    model = minimal_catalysis_model()
+    model = minimal_model()
 
     binding_perms = get_binding_perms(model)
     binding_perm = copy(first(binding_perms))
@@ -60,51 +60,6 @@
     assigned_perm[1] += 10_000
     @test get_binding_regime(model, assigned_idx).perm == assigned_original
 
-    catalysis = get_catalysis_network(model)
-    catalysis_dict = get_catalysis_regimes_dict(catalysis)
-    catalysis_key = first(keys(catalysis_dict))
-    catalysis_idx = catalysis_dict[catalysis_key]
-
-    @test keytype(catalysis_dict) <: Tuple
-    @test get_catalysis_index(catalysis, catalysis_key; check=true) == catalysis_idx
-    @test get_catalysis_perm(catalysis, catalysis_key; check=true) == collect(catalysis_key)
-    @test get_catalysis_regime(catalysis, catalysis_key) ===
-        get_catalysis_regime(catalysis, catalysis_idx)
-    @test have_perm(catalysis, catalysis_key)
-
-    stored_catalysis_perm = get_catalysis_regime(catalysis, catalysis_idx).perm
-    catalysis_original = copy(stored_catalysis_perm)
-    catalysis_snapshots = (
-        get_catalysis_perm(catalysis, catalysis_idx),
-        get_catalysis_perm(get_catalysis_regime(catalysis, catalysis_idx)),
-        get_perm(catalysis, catalysis_idx),
-        get_perm(get_catalysis_regime(catalysis, catalysis_idx)),
-        get_catalysis_perms(catalysis)[catalysis_idx],
-    )
-    for snapshot in catalysis_snapshots
-        @test snapshot == catalysis_original
-        @test snapshot !== stored_catalysis_perm
-        snapshot[1] += 10_000
-        @test stored_catalysis_perm == catalysis_original
-        @test catalysis_dict[Tuple(catalysis_original)] == catalysis_idx
-    end
-
-    bnc_regime = first(get_dynamic_regimes(model))
-    binding_snapshot, catalysis_snapshot = get_perm(bnc_regime)
-    @test binding_snapshot !== bnc_regime.bind_rgm.perm
-    @test catalysis_snapshot !== bnc_regime.catalysis_rgm.perm
-    collection_binding_snapshot, collection_catalysis_snapshot = first(get_bnc_perms(get_dynamic_regimes(model)))
-    @test collection_binding_snapshot !== bnc_regime.bind_rgm.perm
-    @test collection_catalysis_snapshot !== bnc_regime.catalysis_rgm.perm
-    binding_snapshot[1] += 10_000
-    catalysis_snapshot[1] += 10_000
-    @test bnc_regime.bind_rgm.perm == get_binding_perm(model, bnc_regime.bind_rgm.idx)
-    @test bnc_regime.catalysis_rgm.perm ==
-        get_catalysis_perm(catalysis, bnc_regime.catalysis_rgm.idx)
-
-    _, steady_catalysis_snapshot = get_steady_state_perm(bnc_regime)
-    @test steady_catalysis_snapshot !== bnc_regime.catalysis_rgm.perm
-
     paths = SIMOPaths(minimal_model(), 1)
     path_dict = BindingAndCatalysis._ensure_paths_dict!(paths)
     path = paths.rgm_paths[1]
@@ -132,68 +87,6 @@
         original = copy(stored_path_perm)
         snapshot[1] += 10_000
         @test stored_path_perm == original
-    end
-end
-
-@testset "BNC Asymptotic Filtering Uses Both Source Components" begin
-    model = Bnc(; N=[1 1 -1 0; 0 1 1 -1],
-        L=[1 0 1 1; 0 1 1 2])
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0 0; 0 1 0 0], q_picked=[1], qcat=[1])
-    catalog = get_dynamic_regimes(model; feasible=nothing)
-    expected_true = filter(rgm -> all(is_asymptotic(rgm)), catalog)
-    expected_false = filter(rgm -> !all(is_asymptotic(rgm)), catalog)
-    @test !isempty(expected_true)
-    @test !isempty(expected_false)
-    for state in (true, false)
-        expected = state ? expected_true : expected_false
-        actual = get_dynamic_regimes(model; feasible=nothing, asymptotic=state)
-        @test get_idx.(actual) == get_idx.(expected)
-        @test get_bnc_indices(catalog; feasible=nothing, asymptotic=state) == get_idx.(expected)
-    end
-end
-
-@testset "Catalysis Balance Equality Semantics" begin
-    model = minimal_catalysis_model()
-    catalysis_regimes = get_catalysis_regimes(model)
-    regime = first(catalysis_regimes)
-
-    @test balance_equality_count(regime) == get_catalysis_network(model).r_v
-    @test get_catalysis_regimes(model; singular=false) == catalysis_regimes
-    @test isempty(get_catalysis_regimes(model; singular=true))
-
-    error_value = try
-        get_nullity(regime)
-        nothing
-    catch err
-        err
-    end
-    @test error_value isa ArgumentError
-    @test occursin("balance_equality_count", sprint(showerror, error_value))
-
-    shown = sprint(show, MIME("text/plain"), regime)
-    @test occursin("balance equality count", shown)
-    @test !occursin("nullity", shown)
-end
-
-@testset "BNC Assignment Uses Global Regime Identity" begin
-    model = minimal_catalysis_model()
-    all_regimes = get_dynamic_regimes(model; feasible=nothing)
-    @test length(all_regimes) >= 2
-
-    first_regime = all_regimes[1]
-    original_feasibility = first_regime.is_feasible
-    try
-        first_regime.is_feasible = false
-        candidates = get_dynamic_regimes(model)
-        expected = first(candidates)
-        logwKk = zeros(length(wKk_symbol(model)))
-        C, C0, nullity = get_C_C0_nullity_wKk(expected)
-
-        @test get_idx(expected) > 1
-        @test BindingAndCatalysis.condition_contains(C, C0, nullity, logwKk)
-        @test assign_dynamic_regime_wKk(model, logwKk) == get_idx(expected)
-    finally
-        first_regime.is_feasible = original_feasibility
     end
 end
 

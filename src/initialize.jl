@@ -5,11 +5,11 @@
 """
     Bnc(; N=nothing, L=nothing, x_sym=nothing, q_sym=nothing, K_sym=nothing,
         Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing,
-        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing, active_fluxes=nothing) -> Bnc
+        v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, active_fluxes=nothing) -> Bnc
 
 Construct a binding network model from stoichiometry (`N`) or conservation (`L`)
 matrices and optional symbol metadata. Catalysis data can be attached through
-`Γ`, `Π`, `k_sym`, `v_sym`, `w_sym`, `x_picked`, `q_picked`, and `qcat`.
+`Γ`, `Π`, `k_sym`, `v_sym`, `w_sym`, `x_picked`, `q_picked`, and `active_fluxes`.
 
 # Keyword Arguments
 
@@ -30,11 +30,9 @@ matrices and optional symbol metadata. Catalysis data can be attached through
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Optional independent totals for the reduced dynamic chart.
-    Every choice shares the physical steady-state catalog and conserved totals.
-  - `active_fluxes`: Indices or names of reactions used by both physical
-    steady-state and dynamic calculations. The default includes every reaction. Use an empty vector to turn
-    off catalysis while keeping the original binding totals.
+  - `active_fluxes`: Indices or names of the reaction columns participating in
+    steady-state balance. All reactions participate by default. Omitted reactions
+    are absent from the model. An empty vector retains the original binding totals.
 
 # Returns
 
@@ -71,7 +69,7 @@ function Bnc(;
     q_sym = isnothing(q_sym) ? Symbolics.variables(:q, 1:d) : name_converter(q_sym)
     K_sym = isnothing(K_sym) ? Symbolics.variables(:K, 1:r) : name_converter(K_sym)
 
-    model = Bnc{Int}(N, L, x_sym, q_sym, K_sym, nothing)
+    model = Bnc{Int}(N, L, x_sym, q_sym, K_sym)
     _warn_if_free_energy_qK2x_disabled(model)
     update_catalysis!(model; kwargs...)
     return model
@@ -112,14 +110,13 @@ end
 #========================================================================================#
 
 """
-    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, qcat=nothing, active_fluxes=nothing) -> nothing
+    update_catalysis!(bnc::Bnc; Γ=nothing, Π=nothing, F=nothing, F0=nothing, k_sym=nothing, v_sym=nothing, w_sym=nothing, x_picked=nothing, q_picked=nothing, active_fluxes=nothing) -> nothing
 
 Attach or update catalysis data on a `Bnc` model in-place.
 
-Failed updates restore the previous definition, conservation-coordinate order,
-catalogs, helpers, diagnostics, and definition revision. Existing analyses stay
-valid after a rejected update. Successful updates invalidate old analyses as
-usual. Definition updates must not run concurrently with reads or enumeration.
+Successful updates replace the catalytic definition and invalidate its cached regimes
+and previously built analyses. Invalid input leaves the previous definition intact.
+Definition updates must not run concurrently with reads or enumeration.
 
 # Arguments
 
@@ -139,11 +136,9 @@ usual. Definition updates must not run concurrently with reads or enumeration.
   - `x_picked`: Picked species for catalysis flux monomials.
   - `q_picked`: Binding totals in the row order of `Γ`. Required for a
     compressed matrix. A full matrix defaults to the current `q_sym` order.
-  - `qcat`: Optional independent totals for the reduced dynamic chart.
-    Every choice shares the physical steady-state catalog and conserved totals.
-  - `active_fluxes`: Indices or names of reactions used by both physical
-    steady-state and dynamic calculations. The default includes every reaction. Use an empty vector to turn
-    off catalysis while keeping the original binding totals.
+  - `active_fluxes`: Indices or names of the reaction columns participating in
+    steady-state balance. All reactions participate by default. Omitted reactions
+    are absent from the model. An empty vector retains the original binding totals.
 
 # Returns
 
@@ -160,12 +155,10 @@ function update_catalysis!(
     w_sym::Union{<:AbstractVector, Nothing}=nothing,
     x_picked::Union{<:AbstractVector, Nothing}=nothing,
     q_picked::Union{<:AbstractVector, Nothing}=nothing,
-    qcat::Union{<:AbstractVector, Nothing}=nothing,
     active_fluxes::Union{<:AbstractVector, Nothing}=nothing,
 )
     if isnothing(Γ) && isnothing(Π)
-        isnothing(qcat) && isnothing(active_fluxes) ||
-            throw(ArgumentError("Provide Γ when specifying qcat or active_fluxes."))
+        isnothing(active_fluxes) || throw(ArgumentError("Provide Γ when specifying active_fluxes."))
         return nothing
     elseif isnothing(Γ)
         throw(ArgumentError("You shall provide Γ when providing Π."))
@@ -187,50 +180,22 @@ function update_catalysis!(
     Π = if isnothing(x_picked)
         Π
     else
-        x_idx = locate_sym_x.(Ref(model), x_picked)
-        Π2 = zeros(Int, size(Π, 1), model.n)
-        for (i, x) in enumerate(x_idx)
-            Π2[:, x] .= Π[:, i]
-        end
-        Π2
+        size(Π, 2) == length(x_picked) || throw(DimensionMismatch(
+            "Provide one x_picked species for each column of Π."))
+        indices = Int[locate_sym_x(model, x) for x in x_picked]
+        all(in(1:model.n), indices) && allunique(indices) ||
+            throw(ArgumentError("x_picked must identify distinct model species."))
+        orders = zeros(Int, size(Π, 1), model.n)
+        orders[:, indices] = Π
+        orders
     end
 
-    if model.catalysis isa SteadyStateCatalysis && model.catalysis.owner !== model
-        throw(ArgumentError("Update catalysis on the model that owns this physical binding chart."))
-    end
-    source = physical_binding(model)
-    inputs = _catalysis_inputs(source, Γ, Π, F, F0, k_sym, v_sym, q_picked)
+    inputs = _catalysis_inputs(model, Γ, Π, F, F0, k_sym, v_sym, q_picked)
     names = isnothing(w_sym) ? nothing : name_converter(w_sym)
-
-    # The dynamic binding chart uses [qcat; w]. Keep the original binding
-    # definition available for physical measurements and future attachments.
-    physical_model = if isnothing(qcat) && source === model
-        model
-    else
-        Bnc{Int}(source.N, source.L, source.x_sym, source.q_sym, source.K_sym, nothing)
-    end
-    physical = SteadyStateCatalysis(physical_model, model, inputs, active_fluxes, names)
-    if isnothing(qcat)
-        chart = physical
-        L, q_sym = source.L, source.q_sym
-        helper, direction = source._L_helper, source.direction
-    else
-        rows = _catalysis_q_indices(source, qcat, :qcat)
-        chart = CatalysisData(model, physical, rows)
-        L = vcat(source.L[rows, :], physical.w_matrix)
-        q_sym = vcat(source.q_sym[rows], physical.w_sym)
-        helper = _build_matrix_helper(L)
-        direction = _det_sign_exact(vcat(L, model.N))
-    end
-
-    # Everything that validates input or factors a matrix precedes publication.
-    physical_model === model || (physical_model.catalysis = physical)
-    model.L, model.q_sym, model.catalysis = L, q_sym, chart
-    model._L_helper, model.direction = helper, direction
-    model.IntegrationHelper = nothing
+    # Validate the complete replacement before invalidating the previous catalog.
+    model.catalysis = SteadyStateCatalysis(model, inputs, active_fluxes, names)
+    model.steady_state_regimes = nothing
     model._definition_revision += UInt64(1)
-    _remove_regime_data!(model)
-    _warn_if_free_energy_qK2x_disabled(model)
     return nothing
 end
 
@@ -311,16 +276,6 @@ end
     finally
         unlock(bn._integration_helper_lock)
     end
-end
-
-@inline function _remove_regime_data!(bn::Bnc)
-    bn.BindRegimes = nothing
-    bn.BncRegimes = nothing
-    bn.vertices_graph = nothing
-    bn._vertices_Nρ_inv_dict = nothing
-    bn._regimes_affine_ready = false
-    empty!(bn._diagnostics)
-    return nothing
 end
 
 #========================================================================================#

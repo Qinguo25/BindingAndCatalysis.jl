@@ -21,61 +21,8 @@ end
     )
     @test all(s -> !occursin(".0", s), exprs)
 
-    cat_model = minimal_catalysis_model()
-    find_all_regimes!(cat_model)
-    find_catalysis_regimes!(cat_model)
-    regular = first(filter(r -> r.nlt == 0, get_dynamic_regimes(cat_model)))
-    cat_exprs = vcat(
-        string.(show_expression_qcat(regular; log_space=false)),
-        string.(show_condition_wKk(regular; log_space=false)),
-        string.(show_condition_qKk(regular; log_space=false)),
-    )
-    @test all(s -> !occursin(".0", s), cat_exprs)
-end
-
-@testset "BncRegime Catalysis Dynamics Use Binding Chart" begin
-    model = minimal_catalysis_model()
-    find_all_regimes!(model)
-    find_catalysis_regimes!(model)
-    rgm = first(
-        filter(
-            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_dynamic_regimes(model)
-        ),
-    )
-
-    dyn = string.(show_catalysis_dynamics(rgm))
-    red = string.(show_catalysis_dynamics(rgm; reduced=true))
-
-    @test any(occursin.(r"tE\*k1|k1\*tE", dyn))
-    @test any(occursin.(r"tS\*k2|k2\*tS", dyn))
-    @test !any(occursin.(r"(?<!t)E\*k1|k1\*(?<!t)E", dyn))
-    @test !any(occursin.(r"(?<!t)S\*k2|k2\*(?<!t)S", dyn))
-    @test any(occursin.(r"tE\*k1|k1\*tE", red))
-    @test any(occursin.(r"tS\*k2|k2\*tS", red))
-end
-
-@testset "Catalysis Dynamics Dispatch Distinguishes Regime Types" begin
-    model = offset_catalysis_model()
-    find_all_regimes!(model)
-    find_catalysis_regimes!(model)
-
-    bind = get_regime(model, 1)
-    cat = get_catalysis_regime(model, 1; check=true)
-    bnc_rgm = first(
-        filter(
-            r -> r.nlt == 0 && !is_singular(get_binding_regime(r)), get_dynamic_regimes(model)
-        ),
-    )
-
-    bind_dyn = string.(show_catalysis_dynamics(bind))
-    cat_dyn = string.(show_catalysis_dynamics(cat))
-    bnc_dyn = string.(show_catalysis_dynamics(bnc_rgm))
-
-    @test any(occursin.(r"k2\*tS|tS\*k2", bind_dyn))
-    @test any(occursin.("C*k3", cat_dyn))
-    @test !any(occursin.(r"k2\*tS|tS\*k2", cat_dyn))
-    @test any(occursin.(r"k1\*tE|tE\*k1|k2\*tS|tS\*k2", bnc_dyn))
-    @test !any(occursin.("C*k3", bnc_dyn))
+    physical = first(get_steady_state_regimes(minimal_catalysis_model()))
+    @test !isempty(show_condition_wKk(physical))
 end
 
 @testset "SIMO Path Symbolics Smoke" begin

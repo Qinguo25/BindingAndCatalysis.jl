@@ -227,227 +227,46 @@ mutable struct BindRegime{F, T} <: AbstractRegime
 end
 
 #========================================================================================#
-# Catalysis regimes
-#========================================================================================#
-
-mutable struct CatalysisRegime{F <: Real} <: AbstractRegime
-    network::Union{AbstractBnc, Nothing} # Reference to the parent Bnc model
-    perm::Vector{Int} # The regime vector
-    idx::Int # Index of the regime in the parent Regimes container
-    is_asymptotic::Bool # Whether this catalysis regime is asymptotic or not.
-
-    #--- Basic Properties ---
-    P_pos_neg::Union{SparseMatrixCSC{Int, Int}, Nothing} # the vcat of P_pos and P_neg
-    P0_pos_neg::Union{Vector{F}, Nothing} # the vcat of P0_pos and P0_neg
-
-    P::Union{SparseMatrixCSC{Int, Int}, Nothing} # P_pos - P_neg
-    P0::Union{Vector{F}, Nothing} # P0_pos - P0_neg
-    C::Union{SparseMatrixCSC{Int, Int}, Nothing} # the vcat of C_pos and C_neg
-    C0::Union{Vector{F}, Nothing} # the vcat of C0_pos and C0_neg
-
-    CΠ::Union{SparseMatrixCSC{Int, Int}, Nothing} # the vcat of C_pos*Π and C_neg*Π
-    # [CΠH C ] \log( (q_{cat},w,K), k) + C_0 + CΠH_0 >0 is the condition for catalysis regime
-    # [CΠH*_{w,K} -CΠH*_{̃k}P +C] \log((w,K),k) + C_0 + CΠH*_0 >0 is the consistency condition for fixed point.
-
-    PΠ::Union{SparseMatrixCSC{Int, Int}, Nothing} # the vcat of (P_pos - P_neg)*Π
-    # Act as N for catalysis regime.
-
-    function CatalysisRegime(; network=nothing, perm, idx, is_asymptotic)
-        return new{ExactLogExpr}(
-            network,
-            perm,
-            idx,
-            is_asymptotic,
-            nothing, # P_pos_neg
-            nothing, # P0_pos_neg
-            nothing, # P
-            nothing, # P0
-            nothing, # C
-            nothing, # C0
-            nothing, # CΠ
-            nothing,  # PΠ
-        )
-    end
-end
-
-#========================================================================================#
-# Matched binding-catalysis regimes
-#========================================================================================#
-#
-# x/xk conditions live on the binding and catalysis regime objects. BncRegime
-# caches only the reduced steady-state maps and conditions in qKk/wKk bases.
-
-mutable struct BncRegime <: AbstractRegime
-    bind_rgm::BindRegime
-    catalysis_rgm::CatalysisRegime
-
-    # Fixed point information:
-    H_bd::Union{SparseMatrixCSC{Float64, Int}, Nothing}
-    is_dstable::Union{Nothing, Missing, Bool} # nothing=uncomputed, missing=undetermined
-    is_feasible::Bool
-
-    # wKk̃2x mapping, the core matrix
-    H_inner::Union{AbstractMatrix{<:Real}, Nothing}
-    H0_inner::Union{AbstractVector{<:Real}, Nothing}
-
-    nlt::Int
-    H::Union{AbstractMatrix{<:Real}, Nothing} # x's reaction order to w,K,k
-    H0::Union{AbstractVector{<:Real}, Nothing} # Intersection
-
-    # Conditions
-    ## x, k base
-    # Directly extract from bind_rgm and catalysis_rgm, no need to calculate separately.
-
-    # bind_conds: bind_rgm.C_x, bind_rgm.C0_x,
-    # Catalysis_conds: catalysis_rgm.
-
-    ## q_cat, K, k base
-    # Binding could directly extract from bind_rgm, catalysis needs to calculate seperately
-    # If binding is singular, we need to Combine with M,M0 to do the elimination again
-
-    C_qKk_cat::Union{AbstractMatrix{<:Real}, Nothing}
-    C0_qKk_cat::Union{AbstractVector{<:Real}, Nothing}
-    nlt_qKk_cat::Int
-
-    ## w, K, k base
-    C_wKk::Union{AbstractMatrix{<:Real}, Nothing}
-    C0_wKk::Union{AbstractVector{<:Real}, Nothing}
-    nlt_wKk::Int
-
-    volume::Union{Volume, Nothing}
-
-    function BncRegime(bind_rgm, catalysis_rgm)
-        PΠ = get_PΠ(catalysis_rgm)
-        H_bind = if bind_rgm.nullity == 0
-            get_affine_qK2x(bind_rgm)[1]
-        else
-            get_H_numerically(bind_rgm)
-        end
-        r_v = size(PΠ, 1)
-        H_bd = sparse(Float64.(PΠ * H_bind[:, 1:r_v]))
-
-        return new(
-            bind_rgm,
-            catalysis_rgm,
-            H_bd,
-            nothing, # is_dstable: not computed
-            true, # is_feasible
-            nothing, # H_inner
-            nothing, # H0_inner
-            -1, # nlt
-            nothing,
-            nothing,
-            nothing,
-            nothing,
-            -1,
-            nothing,
-            nothing,
-            -1,
-            nothing,
-        )
-    end
-end
-
-#========================================================================================#
-# Catalysis network data
+# Catalytic steady states
 #========================================================================================#
 
 """
-    CatalysisData
+    SteadyStateCatalysis
 
-Container for catalysis network metadata, including stoichiometric changes,
-reaction orders, and rate constants.
+Catalytic steady-state definition in the original binding coordinates. Columns
+of `Γ` and rows of `Π` refer to `active_fluxes` in the input reaction order.
+The matrix `conservation_matrix` maps the original binding totals to `w`,
+and `w_matrix = conservation_matrix * bn.L` maps species to the same totals.
 """
-mutable struct CatalysisData{P<:AbstractBnc} <: AbstractBnc
-    # Parameters for the catalysis networks
-    bn::AbstractBnc # reference to the parent Bnc model, used for validation and consistency checks
-
-    physical::P
-    matched_regimes::Union{Nothing,Vector{BncRegime}}
-
-    # Catalysis determining Matrix
-    Γ::SparseMatrixCSC{Int, Int} # catalysis change in qK space, each column is a reaction
-    Γ_q_sym::Vector{Num} # original binding total for each stored, nonzero Γ row
-    Π::SparseMatrixCSC{Int, Int} # catalysis index and coefficients, rate will be vⱼ=k_oldⱼ∏xᵢ^Π_{j,i}, denote what species catalysis the reaction.
-    F::SparseMatrixCSC{Rational{Int}, Int} # affine map from independent log k to old flux log k: log k_old = F log k + F0
+struct SteadyStateCatalysis{M<:AbstractBnc} <: AbstractBnc
+    bn::M
+    active_fluxes::Vector{Int}
+    balance_rows::Vector{Int}
+    Γ::SparseMatrixCSC{Int,Int}
+    Π::SparseMatrixCSC{Int,Int}
+    F::SparseMatrixCSC{Rational{Int},Int}
     F0::Vector{ExactLogExpr}
-
-    # Derived matrices 
-    S::SparseMatrixCSC{Int, Int} # the full row rank version of Γ
-    L_Γ::SparseMatrixCSC{Int, Int} # the left null space of Γ such that L_Γ^⊤ * Γ = 0
-
-    # Derived parameters
-    r_v::Int # number of independent catalysis reactions, L_w = L[r_v+1:end, :]
-    n_v::Int # number of fluxes / old rate constants
-    n_k::Int # number of independent rate constants after affine k constraints
-    d_w::Int # total number of reduced conserved quantities collected into w, (r_v+d_w = d)
-    a_w::Int # split row: L_w[1:a_w, :] is old dependent-part, L_w[a_w+1:end, :] is former parameter part
-
-    # symbols of independent k and flux v, with log v = Π log x + F log k + F0
+    conservation_matrix::SparseMatrixCSC{Int,Int}
+    w_matrix::SparseMatrixCSC{Int,Int}
+    w_sym::Vector{Num}
     k_sym::Vector{Num}
     v_sym::Vector{Num}
+end
 
-    # helper parameters for fast calculation, used for fast calculation of H and C_qK
-    _S_sparse::SparseMatrixCSC{Float64, Int} # sparse version of Γ, used for fast calculation
-    _Π_sparse::SparseMatrixCSC{Float64, Int}  # sparse version of Π, used for fast calculation
-
-    #Catalysis regimes
-    S_pos_neg::SparseMatrixCSC{Int, Int} # the vcat of positive and negative parts of S
-    _S_helper::AbstractHelper
-
-    CatalysisRegimes::Union{Regimes, Nothing} # Using Any for placeholder for CatalysisRegimes
-    vertices_graph::Union{Any, Nothing} # legacy field name for the regime graph
-
-    function CatalysisData(bn, physical, dynamic)
-        (; Π, F, F0, k_sym, v_sym, balance_rows) = physical
-        nv, nk = size(F)
-        r_v = bn.d - length(physical.w_sym)
-        length(dynamic) == r_v && all(in(balance_rows), dynamic) || throw(ArgumentError(
-            "qcat must select $r_v independent totals changed by the active reactions.",
-        ))
-        S = physical.Γ[dynamic, :]
-        _, pivots = rref_exact(Matrix{Rational{Int}}(transpose(S)))
-        length(pivots) == r_v || throw(ArgumentError("The selected qcat rows of Γ are dependent."))
-        ordered_totals = vcat(dynamic, setdiff(balance_rows, dynamic))
-        Γ = physical.Γ[ordered_totals, :]
-        Γ_q_sym = physical.bn.q_sym[ordered_totals]
-        a_w = length(balance_rows) - r_v
-        d_w = length(physical.w_sym)
-        L_Γ = sparse(transpose(physical.conservation_matrix[1:a_w, ordered_totals]))
-
-        # Create sparse matrices
-        _S_sparse = sparse(Float64.(S))
-        _Π_sparse = sparse(Float64.(Π))
-
-        S_pos_neg = S_to_S_pos_neg(S)
-        _S_helper = _build_matrix_helper(S_pos_neg; allow_empty_rows=true)
-
-        return new{typeof(physical)}(
-            bn,
-            physical,
-            nothing,
-            Γ,
-            Γ_q_sym,
-            Π,
-            F,
-            F0,
-            S,
-            L_Γ,
-            r_v,
-            nv,
-            nk,
-            d_w,
-            a_w,
-            k_sym,
-            v_sym,
-            _S_sparse,
-            _Π_sparse,
-            S_pos_neg,
-            _S_helper,
-            nothing,
-            nothing,
-        )
-    end
+"""A simultaneous dominance choice for the conserved totals and active flux balances."""
+struct SteadyStateRegime <: AbstractRegime
+    network::SteadyStateCatalysis
+    idx::Int
+    w_perm::Vector{Int}
+    flux_pos::Vector{Int}
+    flux_neg::Vector{Int}
+    C_xk::SparseMatrixCSC{Rational{Int}, Int}
+    C0_xk::Vector{ExactLogExpr}
+    # The full rectangular relation is A log(x) = B log(w,K,k) - offset.
+    A::SparseMatrixCSC{Rational{Int}, Int}
+    B::SparseMatrixCSC{Rational{Int}, Int}
+    offset::Vector{ExactLogExpr}
+    independent_rows::Vector{Int}
 end
 
 #========================================================================================#
@@ -476,11 +295,11 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
     K_sym::Vector{Num}
 
     # Catalysis network data
-    catalysis::Union{Any, Nothing} # Using Any for placeholder for CatalysisData
+    catalysis::Union{Nothing, SteadyStateCatalysis{Bnc{T}}}
 
     # Cached regime data
     BindRegimes::Union{Regimes, Nothing}
-    BncRegimes::Union{Any, Nothing}
+    steady_state_regimes::Union{Nothing, Vector{SteadyStateRegime}}
 
     # Graph and affine propagation caches
     vertices_graph::Union{Any, Nothing} # legacy field name for the regime graph
@@ -488,7 +307,6 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
     _regimes_affine_ready::Bool
     _regimes_affine_lock::ReentrantLock
     _integration_helper_lock::ReentrantLock
-    _diagnostics::Dict{Symbol, Any}
     _definition_revision::UInt64 # Changes to the model definition invalidate analysis contexts.
 
     # Numeric helpers
@@ -497,7 +315,7 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
     _L_helper::AbstractHelper # MatrixHelper
 
     # Inner constructor
-    function Bnc{T}(N, L, x_sym, q_sym, K_sym, catalysis) where {T <: Integer}
+    function Bnc{T}(N, L, x_sym, q_sym, K_sym) where {T <: Integer}
         N_sparse = sparse(N)
         L_sparse = sparse(L)
         N_dense = Matrix{Int}(N)
@@ -529,15 +347,14 @@ mutable struct Bnc{T} <: AbstractBnc # T is the int type used for regime indices
             x_sym,
             q_sym,
             K_sym,
-            catalysis,
+            nothing,                         # catalysis
             nothing,                         # BindRegimes
-            nothing,                         # BncRegimes
+            nothing,                         # steady_state_regimes
             nothing,                         # vertices_graph, legacy field name
             nothing,                         # _vertices_Nρ_inv_dict, legacy field name
             false,                           # _regimes_affine_ready
             ReentrantLock(),                 # _regimes_affine_lock
             ReentrantLock(),                 # _integration_helper_lock
-            Dict{Symbol, Any}(),             # _diagnostics
             UInt64(0),                      # _definition_revision
             direction,
             nothing,
@@ -569,14 +386,9 @@ _include_src("numeric.jl")
 # Regime models and APIs
 _include_src("RegimeCore.jl")
 _include_src("BindingRegime.jl")
-_include_src("CatalysisRegime.jl")
-_include_src("BncRegime.jl")
-_include_src("BncControl.jl")
 
 # Regime graph APIs
 _include_src("BindingRegimeGraph.jl")
-_include_src("CatalysisRegimeGraph.jl")
-_include_src("BncRegimeGraph.jl")
 _include_src("utils", "recession_geometry.jl")
 _include_src("utils", "recession_graph.jl")
 

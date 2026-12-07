@@ -82,7 +82,7 @@ end
     @test first(analysis) === geometry
     @test refreshed === calc_R(analysis; method=:deterministic)
 
-    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], qcat=[:tE], k_sym=[:k1, :k2])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0], q_picked=[:tE], k_sym=[:k1, :k2])
     @test_throws ArgumentError calc_R(analysis; method=:integration)
     @test_throws ArgumentError get_regimes(analysis)
     @test_throws ArgumentError analysis[1]
@@ -170,46 +170,35 @@ end
     @test calc_R(outside_box; method=:integration, box=(-1.0, 1.0), asymptotic=true).R == 1
 end
 
-@testset "Birth–Death And Standalone Catalysis Analysis" begin
+@testset "Physical steady-state analysis preserves source IDs" begin
     model = minimal_catalysis_model()
     analysis = analyze_regimes(model)
-    catalyst = first(get_catalysis_regimes(model))
-    @test parameter_coordinates(catalyst).coordinate_system === :wKk
-    standalone = analyze_regimes(catalyst)
-    @test standalone.coordinate_system === :wKk
-    @test all(get_catalysis_regime(source) === catalyst for source in standalone.source_regimes)
-    options = (; method=:integration, reltol=0.025, maxevals=240_000, rng_seed=18)
-    selected = calc_R(analysis; regimes=catalyst, options...)
-    direct = calc_R(standalone; options...)
-    @test !ismissing(selected.R)
-    @test selected.R == direct.R
-    @test selected.diagnostics.numerator.value == direct.diagnostics.numerator.value
-    @test selected.region_ids == direct.region_ids
-    @test_throws ArgumentError analyze_regimes(catalyst; coordinates=:qK)
+    cells = get_steady_state_regimes(model)
+    @test analysis.coordinate_system === :wKk
+    @test analysis.source_regimes == cells
+    cell = first(cells)
+    standalone = analyze_regimes(cell)
+    @test only(standalone).source === cell
+    @test standalone.parameter_coordinates.original_symbols == wKk_symbol(model)
+    options = (; method=:deterministic, box=(-1,1))
+    selected = calc_R(analysis; regimes=cell, options...)
+    direct = calc_R(cell; options...)
+    @test selected.region_ids == direct.region_ids == [get_idx(cell)]
+    @test selected.R ≈ direct.R
+    @test calc_R(standalone; options...).R ≈ direct.R
+    @test_throws ArgumentError analyze_regimes(cell; coordinates=:qK)
     binding = analyze_regimes(model; coordinates=:qK)
     @test all(source isa BindingAndCatalysis.BindRegime for source in binding.source_regimes)
 end
 
-@testset "Structural Rate Ties Retain Geometric Support" begin
+@testset "Permanently tied fluxes have no strict physical cell" begin
     model = minimal_model()
     update_catalysis!(model; Γ=[1 1 -1], Π=[1 0 0; 1 0 0; 0 1 0],
-        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE], qcat=[:tE])
+        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE])
+    @test isempty(get_steady_state_regimes(model))
     analysis = analyze_regimes(model)
-    tied = filter(rr -> rr.feasible && rr.full_dim && rr.boundary_only, analysis)
-    @test !isempty(tied)
-    options = (; method=:integration, reltol=0.025, maxevals=240_000, rng_seed=46)
-    result = calc_R(analysis; options...)
-    @test result.R > 0
-    @test any(result.per_region[rr.source_index].R > 0 for rr in tied)
-    @test all(!rr.strict_feasible for rr in tied)
-
-    # Original strict-feasibility flags cannot prefilter weak parameter support.
-    for source in analysis.source_regimes
-        source.is_feasible = false
-    end
-    closed_analysis = analyze_regimes(model)
-    @test all(!is_feasible(source) for source in closed_analysis.source_regimes)
-    @test calc_R(closed_analysis; options...).R == result.R
+    @test isempty(analysis.source_regimes)
+    @test calc_R(analysis; method=:deterministic, box=(-1,1)).R == 0
 end
 
 @testset "Zero Dimensional Parameters And Cache Invalidation" begin

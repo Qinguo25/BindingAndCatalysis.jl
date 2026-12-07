@@ -1,8 +1,7 @@
 export ParameterCoordinates, ParameterConstraints, RestrictedRegime
 export parameter_coordinates
 export parameter_constraints, restrict_polyhedron, restrict_regime, restrict_regimes
-export is_full_dimensional, stable_regime_intersections, multistability_profile
-export multistability_R_index
+export is_full_dimensional
 
 using Clarabel: Clarabel
 using JuMP: JuMP
@@ -202,11 +201,11 @@ intersecting the parent regime closure with the parameter coordinates.
 semantics. They are `nothing` only when restricting a raw `Polyhedron`, whose
 rows do not carry dominance provenance.
 """
-struct RestrictedRegime
+struct RestrictedRegime{T<:Real}
     regime::Any
     constraints::ParameterConstraints
-    C::Matrix{Float64}
-    C0::Vector{Float64}
+    C::Matrix{T}
+    C0::Vector{T}
     nullity::Int
     poly::Union{Polyhedron, Nothing}
     feasible::Bool
@@ -220,7 +219,7 @@ struct RestrictedRegime
 end
 
 function _restriction_source_info(regime)
-    if !(regime isa Union{BindRegime, BncRegime})
+    if !(regime isa Union{BindRegime, SteadyStateRegime})
         return (;
             index=nothing, nullity=nothing, binding_nullity=nothing,
             feasible=nothing, asymptotic=nothing,
@@ -229,22 +228,20 @@ function _restriction_source_info(regime)
         )
     end
     model = get_binding_network(regime)
-    binding = regime isa BindRegime ? regime : get_binding_regime(regime)
     return (;
         index=get_idx(regime),
         nullity=get_nullity(regime),
-        binding_nullity=get_nullity(binding),
+        binding_nullity=regime isa BindRegime ? get_nullity(regime) : nothing,
         feasible=is_feasible(regime),
         asymptotic=is_asymptotic(regime),
-        stable=regime isa BncRegime ? getfield(regime, :is_dstable) : nothing,
-        stability_source=regime isa BncRegime ? hbd_source(regime) : nothing,
+        stable=nothing, stability_source=nothing,
         definition_revision=model._definition_revision,
         labels=dominance_labels(regime),
     )
 end
 
 function _with_analysis_version(rr::RestrictedRegime, version::Integer)
-    values = map(name -> getfield(rr, name), fieldnames(RestrictedRegime)[1:end-1])
+    values = map(name -> getfield(rr, name), fieldnames(typeof(rr))[1:end-1])
     return RestrictedRegime(values..., UInt64(version))
 end
 
@@ -272,8 +269,8 @@ function Base.getproperty(rr::RestrictedRegime, name::Symbol)
     return getfield(rr, name)
 end
 
-Base.propertynames(::RestrictedRegime, private::Bool=false) = (
-    fieldnames(RestrictedRegime)..., :coordinates, :coordinate_system, :chart,
+Base.propertynames(rr::RestrictedRegime, private::Bool=false) = (
+    fieldnames(typeof(rr))..., :coordinates, :coordinate_system, :chart,
     :parameter_coordinates, :ambient_dim, :full_dim, :asymptotic, :boundary_only,
     :source, :parameter_codim,
     :source_nullity, :source_index, :labels, :state, :geometry, :dominance,
@@ -315,7 +312,7 @@ end
 
 function _resolve_constraint_coordinates(obj, coordinates::Symbol)
     coordinates !== :auto && return coordinates
-    obj isa Union{BncRegime, CatalysisRegime} && return :wKk
+    obj isa Union{SteadyStateRegime, SteadyStateCatalysis} && return :wKk
     obj isa BindRegime && return :qK
     model = get_binding_network(obj)
     return _has_catalysis(model) ? :wKk : :qK
@@ -324,8 +321,6 @@ end
 function _chart_symbols(obj, chart::Symbol)
     if chart === :qK
         return qK_symbol(obj)
-    elseif chart === :qKk
-        return qKk_symbol(obj)
     elseif chart === :wKk
         return wKk_symbol(obj)
     elseif chart === :xk
@@ -994,6 +989,60 @@ function _pullback_constraints(C, C0, nullity::Integer, constraints::ParameterCo
     )
 end
 
+function _constraint_map_exact(constraints::ParameterConstraints)
+    axes = constraints.parameter_coordinates
+    T = Rational{BigInt}
+    chart = constraints.equality_chart
+    if !isnothing(chart)
+        # Correct pivot coordinates in the chart in which the equality solver
+        # ran, then compose with the user map. This preserves translated and
+        # identified coordinates as well as incidences such as 3a=b.
+        F, F0 = T.(chart.F), T.(chart.F0)
+        C, b = T.(constraints.C), T.(constraints.C0)
+        if chart.original
+            b = b + C * F0
+            C = C * F
+        end
+        m = constraints.nullity
+        E, e = C[1:m, :], b[1:m]
+        basis, offset = T.(chart.basis), T.(chart.offset)
+        # Correct only dependent variables for a free-variable chart. For an
+        # orthonormal chart move in the row space, orthogonal to the slice.
+        _, independent = rref_exact(permutedims(hcat(E, e)))
+        if length(independent) == size(basis, 1) - size(basis, 2)
+            equations = E[independent, :]
+            directions = if isnothing(chart.free_columns)
+                transpose(equations)
+            else
+                pivots = setdiff(1:size(E, 2), chart.free_columns)
+                Matrix{T}(I, size(E, 2), size(E, 2))[:, pivots]
+            end
+            residuals = hcat(equations * basis, equations * offset + e[independent])
+            system = equations * directions
+            solved, pivots = rref_exact(hcat(system, residuals))
+            if pivots == collect(1:size(system, 2))
+                correction = directions * solved[:, size(system, 2)+1:end]
+                basis -= correction[:, 1:end-1]
+                offset -= correction[:, end]
+                G = C[m+1:end, :]
+                return F * basis, F * offset + F0, G * basis, G * offset + b[m+1:end]
+            end
+        end
+    end
+    # Explicit compiled charts and tolerance-based rank reductions retain
+    # the parameterization provided by ParameterConstraints.
+    return T.(axes.F), T.(axes.F0), T.(constraints.reduced_inequality_C), T.(constraints.reduced_inequality_C0)
+end
+
+function _pullback_exact_hrep(C, b, ne, F, F0, G, g)
+    return vcat(C * F, G), vcat(b + C * F0, g), ne
+end
+
+function _pullback_exact_poly(poly, F, F0, G, g)
+    C, b, ne = get_C_C0_nullity(poly)
+    return _steady_rational_poly(_pullback_exact_hrep(C, b, ne, F, F0, G, g)...)
+end
+
 struct _StrictJointSystem
     link_state::Matrix{Float64}
     link_parameter::Matrix{Float64}
@@ -1061,39 +1110,6 @@ function _strict_joint_system(
         state_offset,
         parameter_map,
         zeros(n_parameter),
-        dominance_state,
-        dominance_offset,
-        constraints,
-    )
-end
-
-function _strict_joint_system(
-    rgm::BncRegime, constraints::ParameterConstraints, coordinate_system::Symbol
-)
-    binding = get_binding_regime(rgm)
-    catalysis = get_catalysis_regime(rgm)
-    C_binding, C0_binding = get_C_C0_xk(binding)
-    C_catalysis, C0_catalysis = get_C_C0_xk(catalysis)
-    dominance_state = vcat(C_binding, C_catalysis)
-    dominance_offset = vcat(C0_binding, C0_catalysis)
-
-    state_map, state_offset, parameter_map, parameter_offset = if coordinate_system === :qKk
-        M, M0 = get_affine_xk2qKk(binding)
-        n_parameter = size(M, 1)
-        M, M0, Matrix{Float64}(I, n_parameter, n_parameter), zeros(n_parameter)
-    elseif coordinate_system === :wKk
-        M, M0 = get_affine_xk2wKk̃k(rgm)
-        Z, Z0 = get_affine_wKk2wKk̃k(rgm)
-        M, M0, Z, Z0
-    else
-        throw(ArgumentError("BNC strictness is only defined in the `:wKk` and `:qKk` charts."))
-    end
-
-    return _strict_joint_system(
-        state_map,
-        state_offset,
-        parameter_map,
-        parameter_offset,
         dominance_state,
         dominance_offset,
         constraints,
@@ -1217,19 +1233,22 @@ function _restriction_result(
     strict_feasible::Union{Bool, Nothing}=nothing,
     strict_asymptotic::Union{Bool, Nothing}=nothing,
 )
+    exact = regime isa SteadyStateRegime || (eltype(C) <: Rational && eltype(C0) <: Rational)
     feasible = !isnothing(poly) && !isempty(poly)
     dim_val = feasible ? dim(poly) : -1
     recession_dim = if feasible
-        cone = _build_polyhedron_from_C_C0(C, zeros(size(C, 1)), nullity; canonicalize=true)
+        cone = exact ? _steady_rational_poly(C, zero.(C0), nullity) :
+            _build_polyhedron_from_C_C0(C, zeros(size(C, 1)), nullity; canonicalize=true)
         dim(cone)
     else
         -1
     end
+    T = exact ? Rational{BigInt} : Float64
     return RestrictedRegime(
         regime,
         constraints,
-        Matrix{Float64}(C),
-        Vector{Float64}(vec(C0)),
+        Matrix{T}(C),
+        Vector{T}(vec(C0)),
         Int(nullity),
         poly,
         feasible,
@@ -1266,10 +1285,15 @@ function restrict_polyhedron(
     end
 
     C, C0, nlt = get_C_C0_nullity(poly)
-    C_reduced, C0_reduced, nlt_reduced = _pullback_constraints(C, C0, nlt, constraints)
-    reduced_poly = get_polyhedron(
-        C_reduced, C0_reduced, nlt_reduced; canonicalize=canonicalize
-    )
+    if eltype(C) <: Union{Integer,Rational} && eltype(C0) <: Union{Integer,Rational}
+        C_reduced, C0_reduced, nlt_reduced = _pullback_exact_hrep(
+            C, C0, nlt, _constraint_map_exact(constraints)...)
+        reduced_poly = _steady_rational_poly(C_reduced, C0_reduced, nlt_reduced)
+        canonicalize && _poly_normalize!(reduced_poly)
+    else
+        C_reduced, C0_reduced, nlt_reduced = _pullback_constraints(C, C0, nlt, constraints)
+        reduced_poly = get_polyhedron(C_reduced, C0_reduced, nlt_reduced; canonicalize)
+    end
     reason = isempty(reduced_poly) ? :empty : :ok
     return _restriction_result(
         poly,
@@ -1282,21 +1306,54 @@ function restrict_polyhedron(
     )
 end
 
-"""
-    restrict_regime(rgm, constraints; coordinates=:auto, canonicalize=true, strict_atol=1e-8)
+# Constraints remain closed. Only the source winner inequalities need a strict witness.
+function _steady_restriction_status(rgm, map, log_primes, tolerance)
+    F, F0, G, g = map
+    C = rgm.C_xk
+    n, m = size(C, 2), size(F, 2)
+    ne = length(rgm.network.balance_rows)
+    offsets = _steady_offsets(rgm.C0_xk, log_primes)
+    target = _steady_target_slope(rgm)
+    target0 = _steady_offsets(_steady_target_offset(rgm), log_primes)
+    E = [C[1:ne, :] zeros(Int, ne, m); target -F]
+    D = hcat(C[ne+1:end, :], zeros(Int, size(C, 1)-ne, m))
+    external = hcat(zeros(Int, size(G, 1), n), G)
+    conditions = vcat(E, external, D)
+    b = vcat(offsets[1:ne], target0-F0, g, offsets[ne+1:end])
+    equalities = size(E, 1)
+    nd = size(D, 1)
+    # A strict recession witness can be scaled to satisfy a unit margin.
+    homogeneous = vcat(zeros(Int, size(conditions, 1)-nd), -ones(Int, nd))
+    asymptotic = !isempty(_steady_rational_poly(conditions, homogeneous, equalities))
+    if nd == 0 || asymptotic
+        return (; strict_feasible=true, strict_asymptotic=asymptotic)
+    end
+    # Positive common slack gives a lifted polyhedron of greater dimension
+    # than its zero-slack face, including after a lower-dimensional restriction.
+    b[end-nd+1:end] .-= Rational{BigInt}(tolerance)
+    lifted = [conditions homogeneous; zeros(Int, 1, n+m) 1]
+    rhs = vcat(b, 0)
+    poly = _steady_rational_poly(lifted, rhs, equalities)
+    strict = !isempty(poly) && dim(poly) > dim(_steady_rational_poly(conditions, b, equalities))
+    return (; strict_feasible=strict, strict_asymptotic=false)
+end
 
-Restrict a binding or BNC regime by analysis-time parameter constraints. The
+"""
+    restrict_regime(rgm, constraints; coordinates=:auto, canonicalize=true, strict_atol)
+
+Restrict a binding or physical steady-state regime by analysis-time parameter constraints. The
 closed polyhedron and dimension fields retain closure semantics. Strict
 dominance is tested in the joint state--parameter system after the parameter
-coordinate pullback, before projection can erase row provenance.
+coordinate pullback. The default absolute strict margin is zero in physical
+regimes and `1e-8` for the numerical binding check.
 """
 function restrict_regime(
-    rgm::Union{BindRegime, BncRegime},
+    rgm::Union{BindRegime, SteadyStateRegime},
     constraints::ParameterConstraints;
     chart::Symbol=:auto,
     coordinates::Symbol=:auto,
     canonicalize::Bool=true,
-    strict_atol::Real=1.0e-8,
+    strict_atol::Real=rgm isa BindRegime ? 1.0e-8 : 0,
 )
     constraints.parameter_coordinates.model === get_binding_network(rgm) || throw(
         ArgumentError("Regime and constraints must belong to the same model."),
@@ -1309,6 +1366,13 @@ function restrict_regime(
             "Regime coordinates $(repr(coordinate_system)) do not match constraints coordinates $(repr(constraints.coordinate_system)).",
         ),
     )
+    expected = rgm isa BindRegime ? :qK : :wKk
+    coordinate_system === expected || throw(ArgumentError("This regime requires $expected coordinates."))
+    constraints.parameter_coordinates.original_symbols == _chart_symbols(get_binding_network(rgm), expected) ||
+        throw(ArgumentError("Constraint parameter symbols do not match the model's current coordinate order."))
+    if rgm isa SteadyStateRegime && rgm.network.bn.catalysis !== rgm.network
+        throw(ArgumentError("This physical steady-state regime is stale."))
+    end
     strict_tolerance = _strict_tolerance(strict_atol)
 
     if !constraints.compatible
@@ -1324,6 +1388,18 @@ function restrict_regime(
             strict_feasible=false,
             strict_asymptotic=false,
         )
+    end
+
+    if rgm isa SteadyStateRegime
+        log_primes = Dict{Int,Rational{BigInt}}()
+        map = _constraint_map_exact(constraints)
+        poly = _pullback_exact_poly(_steady_parameter_poly(rgm, log_primes), map...)
+        canonicalize && _poly_normalize!(poly)
+        C, b, ne = get_C_C0_nullity(poly)
+        feasible = !isempty(poly)
+        status = feasible ? _steady_restriction_status(rgm, map, log_primes, strict_tolerance) :
+            (; strict_feasible=false, strict_asymptotic=false)
+        return _restriction_result(rgm, constraints, C, b, ne, poly, feasible ? :ok : :empty; status...)
     end
 
     C, C0, nlt = _regime_C_C0_nullity(rgm, coordinate_system)
@@ -1355,12 +1431,19 @@ function _matches_filter(value, filter)
     return isnothing(filter) || value == filter
 end
 
-function _passes_regime_filters(rgm; stable=nothing, singular=nothing, feasible=nothing)
-    _matches_filter(is_singular(rgm), singular) || return false
-    _matches_filter(is_feasible(rgm), feasible) || return false
+function _check_stability_filters(chart, stable, stability)
     if !isnothing(stable)
-        is_dstable(rgm) === stable || return false
+        stable isa Bool && chart === :qK || throw(ArgumentError("stable is a Boolean binding filter. Use stability for physical regimes."))
     end
+    if !isnothing(stability)
+        chart === :wKk && stability in (:stable, :unstable, :unknown) ||
+            throw(ArgumentError("stability selects a physical :stable, :unstable, or :unknown regime."))
+    end
+end
+
+function _matches_source_stability(rgm, stable, stability)
+    isnothing(stable) || return is_dstable(rgm) === stable
+    isnothing(stability) || return regime_stability(rgm) === stability
     return true
 end
 
@@ -1372,13 +1455,13 @@ end
 Return restricted regime diagnostics after optional regime-level and restricted
 cell filters. Strict filters default to `nothing`, so callers can continue to
 request weak closures explicitly.
-The retained `stable` keyword compares `is_dstable` certificates, rather than
-stability of a specified finite steady state.
+Use `stability` to select a physical regime stability certificate.
 """
 function restrict_regimes(
-    rgms::AbstractVector{<:Union{BindRegime, BncRegime}},
+    rgms::AbstractVector{<:Union{BindRegime, SteadyStateRegime}},
     constraints::ParameterConstraints;
     stable=nothing,
+    stability=nothing,
     singular=nothing,
     feasible=true,
     full_dim=true,
@@ -1391,12 +1474,14 @@ function restrict_regimes(
     kwargs...,
 )
     out = RestrictedRegime[]
+    _check_stability_filters(constraints.coordinate_system, stable, stability)
     !isnothing(singular) && !isnothing(source_singular) && singular != source_singular &&
         throw(ArgumentError("singular and source_singular filters disagree."))
     source_filter = isnothing(source_singular) ? singular : source_singular
     for rgm in rgms
-        _passes_regime_filters(rgm; stable=stable, singular=source_filter) ||
-            continue
+        _resolve_constraint_coordinates(rgm, :auto) === constraints.coordinate_system ||
+            throw(ArgumentError("Regimes and constraints must use the same coordinates."))
+        _matches_filter(is_singular(rgm), source_filter) && _matches_source_stability(rgm, stable, stability) || continue
         restricted = restrict_regime(rgm, constraints; kwargs...)
         _matches_filter(restricted.feasible, feasible) || continue
         _matches_filter(restricted.full_dim, full_dim) || continue
@@ -1413,431 +1498,5 @@ end
 function is_full_dimensional(poly::Polyhedron; ambient_dim=nothing, canonicalize::Bool=true)
     return _poly_is_full_dimensional(
         poly; ambient_dim=ambient_dim, canonicalize=canonicalize
-    )
-end
-
-function _intersect_restricted(
-    a::RestrictedRegime, b::RestrictedRegime; canonicalize::Bool=true
-)
-    a.constraints === b.constraints || throw(
-        ArgumentError("Restricted regimes must use the same ParameterConstraints object."),
-    )
-    if isnothing(a.poly) || isnothing(b.poly)
-        return nothing, -1, false
-    end
-    status = _poly_intersection_status(
-        a.poly, b.poly; ambient_dim=a.ambient_dim, canonicalize=canonicalize
-    )
-    return status.poly, status.dim, status.full_dim
-end
-
-"""
-    stable_regime_intersections(rgms; constraints, full_dim=true, strict_feasible=true)
-
-Compute pair intersections among stable restricted BNC regimes. By default,
-boundary-only closures are excluded from the candidate set. Pass
-`strict_feasible=nothing` to inspect weak-closure intersections.
-"""
-function stable_regime_intersections(
-    rgms::AbstractVector{<:BncRegime};
-    constraints::ParameterConstraints,
-    full_dim=true,
-    singular=false,
-    feasible=true,
-    strict_feasible=true,
-    strict_asymptotic=nothing,
-    canonicalize::Bool=true,
-)
-    restricted = restrict_regimes(
-        rgms,
-        constraints;
-        stable=true,
-        singular=singular,
-        feasible=feasible,
-        full_dim=true,
-        strict_feasible=strict_feasible,
-        strict_asymptotic=strict_asymptotic,
-        canonicalize=canonicalize,
-    )
-    return stable_regime_intersections(
-        restricted;
-        full_dim=full_dim,
-        strict_feasible=strict_feasible,
-        strict_asymptotic=strict_asymptotic,
-        canonicalize=canonicalize,
-    )
-end
-
-function stable_regime_intersections(
-    restricted::AbstractVector{<:RestrictedRegime};
-    full_dim=true,
-    strict_feasible=true,
-    strict_asymptotic=nothing,
-    canonicalize::Bool=true,
-)
-    selected = filter(restricted) do rr
-        _matches_filter(rr.strict_feasible, strict_feasible) &&
-            _matches_filter(rr.strict_asymptotic, strict_asymptotic)
-    end
-    rows = NamedTuple[]
-    n = length(selected)
-    for i in 1:(n - 1)
-        for j in (i + 1):n
-            poly, dim_val, is_fulldim = _intersect_restricted(
-                selected[i], selected[j]; canonicalize=canonicalize
-            )
-            _matches_filter(is_fulldim, full_dim) || continue
-            push!(
-                rows,
-                (;
-                    regime_i=get_idx(selected[i].regime),
-                    regime_j=get_idx(selected[j].regime),
-                    binding_i=get_idx(get_binding_regime(selected[i].regime)),
-                    binding_j=get_idx(get_binding_regime(selected[j].regime)),
-                    catalysis_i=get_idx(get_catalysis_regime(selected[i].regime)),
-                    catalysis_j=get_idx(get_catalysis_regime(selected[j].regime)),
-                    poly=poly,
-                    dim=dim_val,
-                    ambient_dim=selected[i].ambient_dim,
-                    full_dim=is_fulldim,
-                ),
-            )
-        end
-    end
-    return rows
-end
-
-function _constraints_satisfied(y, C, C0; tol::Real=0.0, asymptotic::Bool=false)
-    isempty(C0) && return true
-    vals = if asymptotic
-        C * y
-    else
-        C * y + C0
-    end
-    return all(vals .>= -abs(Float64(tol)))
-end
-
-function _restricted_hit(
-    y, restricted::RestrictedRegime; tol::Real=0.0, asymptotic::Bool=false
-)
-    restricted.feasible || return false
-    nlt = restricted.nullity
-    if nlt > 0
-        eq_vals = if asymptotic
-            restricted.C[1:nlt, :] * y
-        else
-            restricted.C[1:nlt, :] * y + restricted.C0[1:nlt]
-        end
-        all(abs.(eq_vals) .<= abs(Float64(tol))) || return false
-    end
-    C_ineq = restricted.C[(nlt + 1):end, :]
-    C0_ineq = restricted.C0[(nlt + 1):end]
-    return _constraints_satisfied(y, C_ineq, C0_ineq; tol=tol, asymptotic=asymptotic)
-end
-
-function _draw_reduced_sample!(y, rng, sampler::Symbol, log_lower, log_upper)
-    if sampler === :gaussian
-        Random.randn!(rng, y)
-    elseif sampler === :uniform_box
-        if log_lower isa AbstractVector
-            lower = Float64.(log_lower)
-            upper = Float64.(log_upper)
-            length(lower) == length(y) && length(upper) == length(y) || throw(
-                ArgumentError("log_lower/log_upper vectors must match reduced dimension."),
-            )
-            for i in eachindex(y)
-                y[i] = lower[i] + Random.rand(rng) * (upper[i] - lower[i])
-            end
-        else
-            lo = Float64(log_lower)
-            hi = Float64(log_upper)
-            for i in eachindex(y)
-                y[i] = lo + Random.rand(rng) * (hi - lo)
-            end
-        end
-    else
-        throw(ArgumentError("sampler must be `:gaussian` or `:uniform_box`."))
-    end
-    return y
-end
-
-function _combination_table(counts::Dict{Tuple, Int}, total::Int)
-    rows = [
-        (; regimes=collect(k), count=v, fraction=total == 0 ? 0.0 : v / total) for
-        (k, v) in counts
-    ]
-    sort!(rows; by=x -> (-x.count, x.regimes))
-    return rows
-end
-
-function _count_histogram_dict(counts::Dict{Int, Int})
-    return Dict(k => v for (k, v) in sort(collect(counts)))
-end
-
-function _exact_stable_count_R(counts::Dict{Int, Int}, total::Int, max_count::Int)
-    return Dict(k => total == 0 ? missing : get(counts, k, 0) / total for k in 0:max_count)
-end
-
-function _atleast_stable_count_R(counts::Dict{Int, Int}, total::Int, max_count::Int)
-    return Dict(
-        k => total == 0 ? missing : sum(v for (nhit, v) in counts if nhit >= k) / total
-        for k in 1:max_count
-    )
-end
-
-function _multistability_mode(mode::Symbol)
-    mode in (:finite_region, :asymptotic_R) ||
-        throw(ArgumentError("mode must be one of `:finite_region` or `:asymptotic_R`."))
-    return mode
-end
-
-"""
-    multistability_profile(model; constraints=parameter_constraints(model), samples=100_000, mode=:finite_region)
-
-Estimate constrained R-index summaries by sampling points that satisfy the
-analysis constraints and counting how many stable restricted BNC regimes contain
-each sampled point.
-
-`mode=:finite_region` uses the full restricted inequalities, including offsets.
-`mode=:asymptotic_R` strips offsets and samples the recession-cone membership
-used by asymptotic solid-angle R-index calculations. Finite profiles include
-only `strict_feasible` regimes; asymptotic profiles include only
-`strict_asymptotic` regimes.
-"""
-function multistability_profile(
-    model::Bnc;
-    constraints::ParameterConstraints=parameter_constraints(model),
-    regimes=get_dynamic_regimes(model; feasible=nothing),
-    samples::Integer=100_000,
-    max_draws::Integer=max(10 * samples, samples + 1),
-    sampler::Symbol=:gaussian,
-    log_lower=-6.0,
-    log_upper=6.0,
-    rng_seed::Integer=0x12345678,
-    stable::Bool=true,
-    singular::Union{Bool, Nothing}=false,
-    feasible::Bool=true,
-    full_dim::Bool=true,
-    hit_tol::Real=0.0,
-    constraint_tol::Real=0.0,
-    pair_intersections::Bool=true,
-    mode::Symbol=:finite_region,
-)
-    resolved_mode = _multistability_mode(mode)
-    asymptotic = resolved_mode === :asymptotic_R
-    samples >= 0 && max_draws >= 0 || throw(ArgumentError("Sample budgets must be nonnegative."))
-    constraints.parameter_coordinates.model === model || throw(ArgumentError("Constraints belong to a different model."))
-    all_restricted = restrict_regimes(
-        regimes,
-        constraints;
-        stable=nothing,
-        singular=nothing,
-        feasible=feasible,
-        full_dim=full_dim,
-    )
-    restricted = filter(all_restricted) do rr
-        _matches_filter(is_singular(rr.regime), singular) &&
-            rr.strict_feasible === true &&
-            (!asymptotic || (rr.asymptotic && rr.strict_asymptotic === true)) &&
-            is_dstable(rr.regime) === stable
-    end
-    boundary_excluded = filter(rr -> rr.boundary_only === true, all_restricted)
-    nonisolated = filter(rr -> rr.source_nullity > 0, all_restricted)
-    excluded = unique(vcat(boundary_excluded, nonisolated))
-    domain = _analysis_domain_geometry(constraints)
-    measure_status = if !domain.feasible
-        :infeasible_domain
-    elseif domain.ambient_dim == 0
-        :zero_dimensional
-    elseif asymptotic && domain.recession_dim < domain.ambient_dim
-        :zero_denominator_cone
-    elseif !asymptotic && domain.dim < domain.ambient_dim
-        :zero_denominator_region
-    else
-        :estimated
-    end
-
-    rng = Random.MersenneTwister(rng_seed)
-    y = zeros(Float64, size(constraints.parameter_coordinates.F, 2))
-    accepted = 0
-    draws = 0
-    hit_hist = Dict{Int, Int}()
-    combination_counts = Dict{Tuple, Int}()
-    max_stable_count = 0
-    boundary_samples = 0
-    nonisolated_samples = 0
-    unclassified_samples = 0
-
-    while measure_status === :estimated && accepted < samples && draws < max_draws
-        draws += 1
-        _draw_reduced_sample!(y, rng, sampler, log_lower, log_upper)
-        _constraints_satisfied(
-            y,
-            constraints.reduced_inequality_C,
-            constraints.reduced_inequality_C0;
-            tol=constraint_tol,
-            asymptotic=asymptotic,
-        ) || continue
-
-        accepted += 1
-        eligible_hit(rr) = rr.full_dim && (!asymptotic || rr.asymptotic) &&
-            _restricted_hit(y, rr; tol=hit_tol, asymptotic=asymptotic)
-        boundary_samples += any(eligible_hit, boundary_excluded)
-        nonisolated_samples += any(eligible_hit, nonisolated)
-        unclassified_samples += any(eligible_hit, excluded)
-        hits = Int[]
-        for rr in restricted
-            _restricted_hit(y, rr; tol=hit_tol, asymptotic=asymptotic) &&
-                push!(hits, get_idx(rr.regime))
-        end
-        nhit = length(hits)
-        max_stable_count = max(max_stable_count, nhit)
-        hit_hist[nhit] = get(hit_hist, nhit, 0) + 1
-
-        if nhit > 0
-            key = Tuple(sort!(hits))
-            combination_counts[key] = get(combination_counts, key, 0) + 1
-        end
-    end
-    measure_status === :estimated && accepted == 0 && (measure_status = :no_accepted_samples)
-
-    stable_count_histogram = _count_histogram_dict(hit_hist)
-    R_exact_stable_count = _exact_stable_count_R(hit_hist, accepted, max_stable_count)
-    R_atleast_stable_count = _atleast_stable_count_R(hit_hist, accepted, max_stable_count)
-    pairs = if pair_intersections
-        stable_regime_intersections(
-            restricted;
-            full_dim=true,
-            strict_feasible=true,
-            strict_asymptotic=asymptotic ? true : nothing,
-        )
-    else
-        NamedTuple[]
-    end
-
-    return (;
-        constraints=constraints,
-        mode=resolved_mode,
-        denominator=asymptotic ? :constraint_cone : :constraint_region,
-        basis_kind=constraints.parameter_coordinates.basis_kind,
-        status=measure_status,
-        measure_kind=asymptotic && sampler === :gaussian ? :solid_angle : :sampling_probability,
-        count_semantics=singular === false ? :isolated_strict_regimes : :strict_regime_labels,
-        boundary_only_regimes=[rr.source_index for rr in boundary_excluded],
-        nonisolated_regimes=[rr.source_index for rr in nonisolated],
-        boundary_only_samples=boundary_samples,
-        nonisolated_samples,
-        unclassified_samples,
-        unclassified_R=accepted == 0 ? missing : unclassified_samples / accepted,
-        reduced_symbols=constraints.parameter_coordinates.reduced_symbols,
-        requested_samples=Int(samples),
-        accepted_samples=accepted,
-        draws=draws,
-        stable_regimes=[get_idx(rr.regime) for rr in restricted],
-        restricted_regimes=restricted,
-        pair_table=pairs,
-        stable_count_histogram,
-        combination_counts=_combination_table(combination_counts, accepted),
-        max_stable_count=max_stable_count,
-        R_exact_stable_count,
-        R_atleast_stable_count,
-    )
-end
-
-"""
-    multistability_R_index(model; constraints=parameter_constraints(model), mode=:asymptotic_R, samples=100_000)
-
-Report-oriented constrained multistability summary. This wraps
-`multistability_profile` and returns deterministic regime counts together with
-stable-count R-index histograms.
-
-`closure_full_dim_regimes` counts all feasible full-dimensional restricted BNC
-closures; `full_dim_regimes` is its backward-compatible alias.
-`stable_full_dim_regimes`, pair intersections, and stable-count R-index
-histograms use the candidate filter controlled by `singular`, which defaults to
-nonsingular regimes, together with the strict filter selected by `mode`.
-"""
-function multistability_R_index(
-    model::Bnc;
-    constraints::ParameterConstraints=parameter_constraints(model),
-    regimes=get_dynamic_regimes(model; feasible=nothing),
-    samples::Integer=100_000,
-    max_draws::Integer=max(10 * samples, samples + 1),
-    sampler::Symbol=:gaussian,
-    log_lower=-6.0,
-    log_upper=6.0,
-    rng_seed::Integer=0x12345678,
-    singular::Union{Bool, Nothing}=false,
-    feasible::Bool=true,
-    full_dim::Bool=true,
-    hit_tol::Real=0.0,
-    constraint_tol::Real=0.0,
-    mode::Symbol=:asymptotic_R,
-)
-    full_dim_restricted = restrict_regimes(
-        regimes,
-        constraints;
-        stable=nothing,
-        singular=nothing,
-        feasible=feasible,
-        full_dim=full_dim,
-    )
-    profile = multistability_profile(
-        model;
-        constraints=constraints,
-        regimes=regimes,
-        samples=samples,
-        max_draws=max_draws,
-        sampler=sampler,
-        log_lower=log_lower,
-        log_upper=log_upper,
-        rng_seed=rng_seed,
-        stable=true,
-        singular=singular,
-        feasible=feasible,
-        full_dim=full_dim,
-        hit_tol=hit_tol,
-        constraint_tol=constraint_tol,
-        pair_intersections=true,
-        mode=mode,
-    )
-    stable_full_dim_restricted = profile.restricted_regimes
-
-    stderr_atleast_stable_count = Dict(
-        k => if profile.accepted_samples == 0
-            NaN
-        else
-            sqrt(p * (1 - p) / profile.accepted_samples)
-        end for (k, p) in profile.R_atleast_stable_count
-    )
-
-    return (;
-        constraints=constraints,
-        profile=profile,
-        mode=profile.mode,
-        denominator=profile.denominator,
-        basis_kind=constraints.parameter_coordinates.basis_kind,
-        status=profile.status,
-        count_semantics=profile.count_semantics,
-        boundary_only_regimes=profile.boundary_only_regimes,
-        nonisolated_regimes=profile.nonisolated_regimes,
-        unclassified_R=profile.unclassified_R,
-        reduced_symbols=constraints.parameter_coordinates.reduced_symbols,
-        total_bnc_regimes=length(regimes),
-        closure_full_dim_regimes=length(full_dim_restricted),
-        full_dim_regimes=length(full_dim_restricted),
-        stable_full_dim_regimes=length(stable_full_dim_restricted),
-        pair_intersections=length(profile.pair_table),
-        stable_count_histogram=profile.stable_count_histogram,
-        R_exact_stable_count=profile.R_exact_stable_count,
-        R_atleast_stable_count=profile.R_atleast_stable_count,
-        stderr_atleast_stable_count,
-        max_stable_count=profile.max_stable_count,
-        samples=profile.accepted_samples,
-        requested_samples=profile.requested_samples,
-        draws=profile.draws,
-        pair_table=profile.pair_table,
-        combination_counts=profile.combination_counts,
-        notes=constraints.notes,
     )
 end

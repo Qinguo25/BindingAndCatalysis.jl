@@ -135,34 +135,50 @@ end
     @test one_binding.coordinate_system === :qK
     @test first(one_binding).source === binding
 
-    birthdeath = minimal_catalysis_model()
-    analysis = analyze_regimes(birthdeath)
-    catalysis = get_catalysis_network(birthdeath)
+    model = minimal_catalysis_model()
+    analysis = analyze_regimes(model)
+    catalysis = get_catalysis_network(model)
     by_data = analyze_regimes(catalysis)
     @test by_data.coordinate_system === :wKk
     @test get_idx.(by_data.source_regimes) == get_idx.(analysis.source_regimes)
     @test_throws ArgumentError analyze_regimes(catalysis; coordinates=:qK)
 
-    catalyst = first(get_catalysis_regimes(birthdeath))
-    by_catalyst = analyze_regimes(catalyst)
-    selected_catalyst = calc_R(analysis; regimes=catalyst, method=:deterministic, rng_seed=37)
-    @test selected_catalyst.region_ids == sort(get_idx.(by_catalyst.source_regimes))
-    binding = first(get_binding_regimes(birthdeath))
-    selected_binding = calc_R(analysis; regimes=binding, method=:deterministic, rng_seed=37)
-    @test selected_binding.region_ids == sort([get_idx(source)
-        for source in analysis.source_regimes if get_binding_regime(source) === binding])
     source = first(analysis.source_regimes)
     @test only(analyze_regimes(source)).source === source
-    @test calc_R(analysis; regimes=analysis[get_idx(source)], method=:deterministic).region_ids ==
-        [get_idx(source)]
+    @test calc_R(analysis; regimes=analysis[get_idx(source)],
+        method=:deterministic, box=(-1,1)).region_ids == [get_idx(source)]
+    binding = first(get_binding_regimes(model))
+    @test_throws ArgumentError calc_R(analysis; regimes=binding, method=:deterministic)
+    @test_throws ArgumentError analyze_regimes(first(get_steady_state_regimes(minimal_catalysis_model()));
+        constraints=analysis.constraints)
 
-    update_catalysis!(birthdeath; Γ=[1 -1], Π=[1 0 0; 0 1 0],
-        q_picked=[:tE], qcat=[:tE], k_sym=[:new_birth, :new_death])
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0],
+        q_picked=[:tE], k_sym=[:new_birth, :new_death])
     @test_throws ArgumentError analyze_regimes(catalysis)
+    @test_throws ArgumentError analyze_regimes(source)
     @test analysis.coordinate_system === :wKk
     @test analysis.parameter_coordinates === analysis.constraints.parameter_coordinates
     @test occursin("stale", sprint(show, analysis))
     @test_throws ArgumentError calc_R(analysis)
     @test_throws ArgumentError get_regimes(analysis; full_dim=true)
     @test_throws ArgumentError collect(analysis)
+end
+
+@testset "Physical restrictions validate the saved parameter order" begin
+    model = minimal_catalysis_model()
+    n = length(wKk_symbol(model))
+    identity = parameter_constraints(model)
+    impossible = parameter_constraints(model; C=zeros(1, n), C0=[1], nullity=1)
+    @test !impossible.compatible
+
+    # The same owner and dimensions can describe different rate coordinates.
+    update_catalysis!(model; Γ=[1 -1], Π=[1 0 0; 0 1 0],
+        q_picked=[:tE], k_sym=[:k2, :k1])
+    cells = get_steady_state_regimes(model)
+    @test wKk_symbol(model)[end-1:end] == [:k2, :k1]
+    @test identity.parameter_coordinates.original_symbols[end-1:end] == [:k1, :k2]
+    for saved in (identity, impossible)
+        @test_throws ArgumentError restrict_regime(first(cells), saved)
+        @test_throws ArgumentError restrict_regimes(cells, saved)
+    end
 end

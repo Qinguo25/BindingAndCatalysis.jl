@@ -71,25 +71,22 @@
     @test_throws ArgumentError restrict_regime(source, identity; chart=:qK, coordinates=:wKk)
 end
 
-@testset "Multistability reports unclassified geometric coverage" begin
-    model = minimal_model()
-    update_catalysis!(model; Γ=[1 1 -1], Π=[1 0 0; 1 0 0; 0 1 0],
-        F=[1 0; 1 0; 0 1], k_sym=[:k, :d], q_picked=[:tE], qcat=[:tE])
+@testset "Raw and physical restrictions retain a narrow rational interval" begin
+    ε = 1//10^8
+    # When x*10^ε wins in max(1, x*10^ε, x²)=k, log(k) spans [0,2ε].
+    model = Bnc(; N=zeros(Int, 0, 1), L=ones(Int, 1, 1), Γ=[1 1 1 -1],
+        Π=reshape([0,1,2,0], 4, 1), F=reshape([0,0,0,1], 4, 1),
+        F0=[0,ε,0,0], k_sym=[:k])
+    middle = only(r for r in get_steady_state_regimes(model) if r.flux_pos == [2])
     constraints = parameter_constraints(model)
-    profile = multistability_profile(model; constraints, samples=100,
-        max_draws=100, pair_intersections=false, mode=:asymptotic_R)
-    @test !isempty(profile.boundary_only_regimes)
-    @test isempty(profile.stable_regimes)
-    @test profile.unclassified_samples > 0
-    @test profile.unclassified_R > 0
-    @test profile.count_semantics == :isolated_strict_regimes
-
-    n = length(wKk_symbol(model))
-    bounded = parameter_constraints(model;
-        C=vcat(Matrix{Float64}(I, n, n), -Matrix{Float64}(I, n, n)), C0=ones(2n))
-    no_angle = multistability_profile(model; constraints=bounded,
-        samples=100, pair_intersections=false, mode=:asymptotic_R)
-    @test no_angle.status == :zero_denominator_cone
-    @test no_angle.draws == 0
-    @test ismissing(no_angle.R_exact_stable_count[0])
+    physical = restrict_regime(middle, constraints)
+    raw = restrict_polyhedron(get_polyhedron(middle), constraints)
+    for rr in (physical, raw)
+        @test rr.feasible && rr.full_dim
+        @test rr.dim == 1 && rr.recession_dim == 0
+        @test eltype(rr.C0) <: Rational
+        poly = get_polyhedron(rr)
+        @test all(z -> [z] in poly, (0ε, ε, 2ε))
+        @test all(z -> !([z] in poly), (-ε, 3ε))
+    end
 end
