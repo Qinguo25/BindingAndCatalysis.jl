@@ -129,7 +129,7 @@ function get_volumes(paths::SIMOPaths, path_ids::Union{AbstractVector, Nothing}=
     options = _legacy_R_options(kwargs)
     return calc_R(paths; regimes=get_indices(paths, path_ids), options...)
 end
-function get_volumes(regimes::AbstractVector{<:Union{BindRegime,SteadyStateRegime}}; kwargs...)
+function get_volumes(regimes::AbstractVector{<:AbstractRegime}; kwargs...)
     _legacy_R_notice(:get_volumes)
     options = _legacy_R_options(kwargs)
     return calc_R(_legacy_volume_object(regimes); options...)
