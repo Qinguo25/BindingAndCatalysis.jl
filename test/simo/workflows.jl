@@ -55,7 +55,7 @@
             @test fig isa CairoMakie.Figure
 
             catalytic = _scalar_flux_balance([1,1,-1], [0,2,1], reshape([0,0,1], :, 1);
-                x_sym=[:X], k_sym=[:k], v_sym=[:supply,:growth,:loss])
+                x_sym=[:X], k_sym=[:k], v_sym=[:shared,:growth,:shared])
             slice = steady_state_simo(catalytic; input=:k, logwKk=[0])
             exact = finite_steady_states(catalytic; k=[3])
             f, panels = plot_steady_state_simo(slice; outputs=[(:x,:X), (:v,:growth)],
@@ -63,6 +63,7 @@
             @test f isa CairoMakie.Figure && length(panels) == 2
             @test all(ax -> length(ax.scene.plots) == 5, panels) # Two paths, one fold, two finite roots
             @test_throws ArgumentError plot_steady_state_simo(slice; outputs=[(:v,:X)])
+            @test_throws "Ambiguous v output shared" plot_steady_state_simo(slice; outputs=(:v,:shared))
         end
     end
 end

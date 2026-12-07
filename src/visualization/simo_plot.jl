@@ -236,9 +236,10 @@ function _steady_simo_plot_outputs(slice, outputs)
         else
             throw(ArgumentError("Unknown output kind $kind. Choose :x or :v."))
         end
-        idx = findfirst(==(name), symbols)
-        isnothing(idx) && throw(ArgumentError("Unknown $kind output $name. Available: $symbols."))
-        return (; kind, name, idx)
+        matches = findall(==(name), symbols)
+        isempty(matches) && throw(ArgumentError("Unknown $kind output $name. Available: $symbols."))
+        length(matches) == 1 || throw(ArgumentError("Ambiguous $kind output $name at indices $matches."))
+        return (; kind, name, idx=only(matches))
     end
 end
 
