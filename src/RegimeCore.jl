@@ -355,8 +355,11 @@ function filter_regimes_with_mask(model::Bnc, candidates::AbstractVector; kwargs
     return selected, mask
 end
 
-get_bnc_regimes(model::AbstractBnc, ids=nothing; kwargs...) =
-    get_steady_state_regimes(get_binding_network(model), ids; kwargs...)
+get_bnc_regimes(model::Bnc, ids=nothing; kwargs...) = get_steady_state_regimes(model, ids; kwargs...)
+function get_bnc_regimes(cn::SteadyStateCatalysis, ids=nothing; kwargs...)
+    cn.bn.catalysis === cn || throw(ArgumentError("This physical catalysis definition is stale."))
+    return get_steady_state_regimes(cn.bn, ids; kwargs...)
+end
 
 function n_bnc_regimes(model::Bnc; feasible::Union{Bool, Nothing}=true, kwargs...)
     return length(get_bnc_regimes(model; feasible=feasible, kwargs...))

@@ -60,6 +60,7 @@ end
     options = (; samples=256, rng_seed=39)
     estimate = calc_R(analysis; options...)
     old = get_catalysis_network(model)
+    @test get_bnc_regimes(old) == get_steady_state_regimes(model)
     for invalid in ((; active_fluxes=[1,1]), (; q_picked=[:tE,:tE]))
         @test_throws ArgumentError update_catalysis!(model; props..., invalid...)
         @test get_catalysis_network(model) === old
@@ -71,6 +72,7 @@ end
     end
     update_catalysis!(model; props..., active_fluxes=Int[])
     @test get_catalysis_network(model) !== old
+    @test_throws ArgumentError get_bnc_regimes(old)
     @test q_symbol(model) == [:tE,:tS]
     @test w_symbol(model) == q_symbol(model)
     @test get_binding_regime(model,binding.idx) === binding
