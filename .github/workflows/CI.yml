@@ -28,7 +28,6 @@ jobs:
         version:
           - '1.12'
           - '1.13'
-          - 'pre'
         os:
           - ubuntu-latest
         arch:
