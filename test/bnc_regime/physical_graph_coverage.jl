@@ -202,6 +202,13 @@ end
     transformed = parameter_constraints(axes; symbols=:original, C=[3 -1], C0=[0], nullity=1)
     @test calc_R(flat; constraints=transformed, options...).R == 1
 
+    # A tiny leading coefficient leaves a as the free direction. The cut
+    # a>=0.5 takes one quarter of the unit box in either coordinate basis.
+    for (basis, b, rhs) in ((:orthonormal,1.,0.), (:free_variables,3.,-1.))
+        axes = parameter_constraints(fold; coordinates=:wKk, C=[1e-20 b], C0=[rhs], nullity=1, basis)
+        @test calc_R([1 0], [-0.5]; constraints=axes, box=(-1,1), method=:deterministic).R ≈ 1/4
+    end
+
     # A box two Float64 spacings wide still resolves a 1/10 fraction.
     h = Rational{BigInt}(eps(1.0))
     interval = (; box=(1,1+2h))
