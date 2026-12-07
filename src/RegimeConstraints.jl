@@ -872,12 +872,14 @@ function _parameter_constraints_from_coordinates(
 
     # The numerical chart uses Float64. The exact pullback also needs the
     # original matrix entries, since a rounded bound can exclude a closed face.
-    exact_input = !isnothing(C) && (eltype(C) <: Union{Integer,Rational} ||
-        (!isnothing(C0) && eltype(C0) <: Union{Integer,Rational}))
+    has_exact_input(values) = any(x -> x isa Union{Integer,Rational}, values)
+    exact_input = !isnothing(C) && (has_exact_input(C) ||
+        (!isnothing(C0) && has_exact_input(C0)))
     exact_rows = if exact_input
         T = Rational{BigInt}
-        A = Matrix{T}(C)
-        b = isnothing(C0) ? zeros(T, size(A, 1)) : T.(vec(C0))
+        exact_value(x) = x isa Union{Integer,Rational} ? T(x) : T(Float64(x))
+        A = exact_value.(C)
+        b = isnothing(C0) ? zeros(T, size(A, 1)) : exact_value.(vec(C0))
         ne = mat_nullity
         (vcat(T.(eq_C), A[1:ne, :], T.(ineq_C), A[ne+1:end, :]),
          vcat(T.(eq_C0), b[1:ne], T.(ineq_C0), b[ne+1:end]))
