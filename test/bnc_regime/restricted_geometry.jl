@@ -89,4 +89,11 @@ end
         @test all(z -> [z] in poly, (0ε, ε, 2ε))
         @test all(z -> !([z] in poly), (-ε, 3ε))
     end
+
+    endpoint = parameter_constraints(model; C=ones(Int, 1, 1), C0=[-2ε])
+    for rr in (restrict_regime(middle, endpoint),
+        restrict_polyhedron(get_polyhedron(middle), endpoint))
+        @test rr.feasible && rr.dim == 0
+        @test [2ε] in get_polyhedron(rr)
+    end
 end

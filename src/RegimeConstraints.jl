@@ -870,6 +870,19 @@ function _parameter_constraints_from_coordinates(
     C_full = vcat(equality_C_source, inequality_C_source)
     C0_full = vcat(equality_C0_source, inequality_C0_source)
 
+    # The numerical chart uses Float64. The exact pullback also needs the
+    # original matrix entries, since a rounded bound can exclude a closed face.
+    exact_input = !isnothing(C) && (eltype(C) <: Union{Integer,Rational} ||
+        (!isnothing(C0) && eltype(C0) <: Union{Integer,Rational}))
+    exact_rows = if exact_input
+        T = Rational{BigInt}
+        A = Matrix{T}(C)
+        b = isnothing(C0) ? zeros(T, size(A, 1)) : T.(vec(C0))
+        ne = mat_nullity
+        (vcat(T.(eq_C), A[1:ne, :], T.(ineq_C), A[ne+1:end, :]),
+         vcat(T.(eq_C0), b[1:ne], T.(ineq_C0), b[ne+1:end]))
+    end
+
     return ParameterConstraints(
         final_coordinates,
         C_full,
@@ -881,10 +894,10 @@ function _parameter_constraints_from_coordinates(
         subspace.compatible,
         subspace.residual,
         vcat(coordinate_object.notes, notes),
-        rank_reduction == 0 ? nothing : (;
+        rank_reduction == 0 && isnothing(exact_rows) ? nothing : (;
             F=copy(coordinate_object.F), F0=copy(coordinate_object.F0),
             original=symbols === :original, basis=y_basis, offset=y_offset,
-            free_columns=subspace.free_columns),
+            free_columns=subspace.free_columns, exact_rows),
     )
 end
 
@@ -998,12 +1011,14 @@ function _constraint_map_exact(constraints::ParameterConstraints)
         # ran, then compose with the user map. This preserves translated and
         # identified coordinates as well as incidences such as 3a=b.
         F, F0 = T.(chart.F), T.(chart.F0)
-        C, b = T.(constraints.C), T.(constraints.C0)
+        rows = get(chart, :exact_rows, nothing)
+        C, b = isnothing(rows) ? (T.(constraints.C), T.(constraints.C0)) : rows
         if chart.original
             b = b + C * F0
             C = C * F
         end
         m = constraints.nullity
+        m == 0 && return (F, F0, C, b)
         E, e = C[1:m, :], b[1:m]
         basis, offset = T.(chart.basis), T.(chart.offset)
         # Correct only dependent variables for a free-variable chart. For an
