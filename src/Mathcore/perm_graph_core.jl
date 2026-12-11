@@ -72,19 +72,7 @@ mutable struct RegimeGraph{Tv}
         neighbors::Vector{Vector{RegimeEdge}};
         space_idx::Dict{Symbol, Int}=Dict(:x => 1, :qK => 2),
     ) where {Tv}
-        edge_pos = let
-            edge_pos = Vector{Dict{Int, Int}}(undef, length(neighbors))
-            for i in eachindex(neighbors)
-                edges = neighbors[i]
-                d = Dict{Int, Int}()
-                sizehint!(d, length(edges))
-                for (k, e) in enumerate(edges)
-                    d[e.to] = k
-                end
-                edge_pos[i] = d
-            end
-            edge_pos
-        end
+        edge_pos = [Dict(e.to => k for (k, e) in enumerate(edges)) for edges in neighbors]
 
         return new{Tv}(
             nothing,
@@ -103,15 +91,7 @@ function RegimeGraph(
     bn=nothing,
     space_idx::Dict{Symbol, Int}=Dict(Symbol("space$i") => i for i in eachindex(hp_data)),
 )
-    edge_pos = Vector{Dict{Int, Int}}(undef, length(neighbors))
-    for i in eachindex(neighbors)
-        d = Dict{Int, Int}()
-        sizehint!(d, length(neighbors[i]))
-        for (k, e) in enumerate(neighbors[i])
-            d[e.to] = k
-        end
-        edge_pos[i] = d
-    end
+    edge_pos = [Dict(e.to => k for (k, e) in enumerate(edges)) for edges in neighbors]
     return RegimeGraph{Int}(bn, neighbors, edge_pos, hp_data, space_idx, nothing)
 end
 
@@ -304,9 +284,7 @@ function _fulfill_regimes_graph!(vtx_graph::RegimeGraph)
         end
     end
 
-    M = sparse(I, J, V, length(vtx_graph.neighbors), length(db.hyperplanes))
-    MT = sparse(J, I, V, length(db.hyperplanes), length(vtx_graph.neighbors))
-    db.hp_to_poly = FacetIncidence(M, MT)
+    _poly_finalize_incidence!(db, I, J, V, length(vtx_graph.neighbors))
     return nothing
 end
 

@@ -165,10 +165,8 @@ function _axis1d_vertex_condition!(
         return prism
     end
 
-    prism = _clean_polyhedron!(
-        _axis1d_regime_condition(
-            helper.problem.bn, vertex_idx, helper.problem.change_qK_idx
-        ),
+    prism = _axis1d_regime_condition(
+        helper.problem.bn, vertex_idx, helper.problem.change_qK_idx
     )
     helper.vertex_prisms[vertex_idx] = prism
     return prism
@@ -183,10 +181,8 @@ function _axis1d_interface_condition!(
         return prism
     end
 
-    prism = _clean_polyhedron!(
-        _axis1d_interface_condition(
-            helper.problem.bn, vertex_idx_from, vertex_idx_to, helper.problem.change_qK_idx
-        ),
+    prism = _axis1d_interface_condition(
+        helper.problem.bn, vertex_idx_from, vertex_idx_to, helper.problem.change_qK_idx
     )
 
     helper.interface_prisms[key] = prism

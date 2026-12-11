@@ -49,6 +49,12 @@
     @test parent(equal.equality_C0) === equal.C0
 
     named = parameter_coordinates(model; groups=[:k => [:k1, :k2]])
+    for groups in (Dict(:k => [:k1, :k2]), (:k => [:k1, :k2],), :k => [:k1, :k2])
+        equivalent = parameter_coordinates(model; groups)
+        @test equivalent.F == named.F
+        @test equivalent.F0 == named.F0
+        @test equivalent.reduced_symbols == named.reduced_symbols
+    end
     matrix_coordinates = parameter_coordinates(
         model; F=named.F, F0=named.F0, reduced_symbols=named.reduced_symbols
     )

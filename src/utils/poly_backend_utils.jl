@@ -265,15 +265,14 @@ function _poly_pullback_hrep(
     C_mat = Matrix{Float64}(C)
     C0_vec = Float64.(vec(C0))
     nlt = Int(nullity)
+    0 <= nlt <= size(C_mat, 1) || throw(ArgumentError("Invalid equality row count: $nlt."))
 
-    eq_C = C_mat[1:nlt, :] * basis
-    eq_C0 = C_mat[1:nlt, :] * offset + C0_vec[1:nlt]
-    ineq_C = C_mat[(nlt + 1):end, :] * basis
-    ineq_C0 = C_mat[(nlt + 1):end, :] * offset + C0_vec[(nlt + 1):end]
+    pulled_C = C_mat * basis
+    pulled_C0 = C_mat * offset + C0_vec
 
     if isnothing(inequality_C)
-        return vcat(eq_C, ineq_C), vcat(eq_C0, ineq_C0), nlt
+        return pulled_C, pulled_C0, nlt
     end
 
-    return vcat(eq_C, ineq_C, inequality_C), vcat(eq_C0, ineq_C0, inequality_C0), nlt
+    return vcat(pulled_C, inequality_C), vcat(pulled_C0, inequality_C0), nlt
 end

@@ -215,17 +215,6 @@ function _materialize_qK_conditions!(rgm::BindRegime)
     return nothing
 end
 
-"""
-    _fill_all_info!(vtx::BindRegime) -> nothing
-
-Ensure a `BindRegime` has `H/H0` and qK constraints computed and cached.
-"""
-function _fill_all_info!(vtx::BindRegime)
-    _initialize_regime!(vtx)
-    _materialize_qK_conditions!(vtx)
-    return nothing
-end
-
 function _prefill_qK_conditions!(model::Bnc, regime_idxs::AbstractVector{<:Integer};)
     find_all_regimes!(model)
     regimes = _bind_regimes_data(model)

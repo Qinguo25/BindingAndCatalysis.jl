@@ -64,14 +64,6 @@ end
     return ntuple(i -> @inbounds(buf[i]), k)
 end
 
-function _get_Nρ_key(perm::AbstractVector{<:Integer}, n::Int)::Vector{Int}
-    seen = zeros(UInt8, n)
-    touched = Vector{Int}(undef, length(perm))
-    keybuf = Vector{Int}(undef, n)
-    k, _ = _key_from_perm!(keybuf, seen, touched, perm, n)
-    return copy(@view keybuf[1:k])
-end
-
 function _get_Nρ_key_and_perm_nullity(perm::AbstractVector{<:Integer}, n::Int)
     seen = zeros(UInt8, n)
     touched = Vector{Int}(undef, length(perm))
@@ -191,13 +183,6 @@ function _get_Nρ_entry!(
         Nρ = sparse(N[:, collect(key)])
         _factor_Nρ(Nρ; atol=atol, rtol=rtol, drop_tol=drop_tol)
     end
-end
-
-@inline function _get_Nρ_entry_from_perm!(
-    cache::NρCache, N::AbstractMatrix{Tv}, perm; kwargs...
-) where {Tv <: Real}
-    key = _get_Nρ_key(perm, size(N, 2))
-    return _get_Nρ_entry!(cache, N, key; kwargs...), key
 end
 
 function _build_Nρ_cache_parallel!(
@@ -634,12 +619,7 @@ function _calc_H_and_nullity_uncached(
 
     n = size(N, 2)
     perm_int = perm isa Vector{Int} ? perm : Int.(perm)
-    seen = zeros(UInt8, n)
-    touched = Vector{Int}(undef, length(perm_int))
-    keybuf = Vector{Int}(undef, n)
-
-    k, perm_def = _key_from_perm!(keybuf, seen, touched, perm_int, n)
-    key = copy(@view keybuf[1:k])
+    key, perm_def = _get_Nρ_key_and_perm_nullity(perm_int, n)
     Nρ = sparse(N[:, key])
     entry = _factor_Nρ(Nρ; atol=atol, rtol=rtol, drop_tol=drop_tol)
     nullity = _perm_total_nullity(perm_def, entry)
@@ -782,12 +762,7 @@ function _exact_calc_H_regular(
     key, perm_def = _get_Nρ_key_and_perm_nullity(perm, n)
     perm_def == 0 || return nothing
 
-    BR = _exact_inverse_matrix(N[:, key])
-    Nc = sparse((Rational{Int}).(Matrix{Int}(N[:, Int.(perm)])))
-    BL = -(BR * Nc)
-    dropzeros!(BL)
-
-    return _assemble_H_from_blocks(perm, key, BL, BR, n)
+    return _build_regular_H_from_key_entry_exact(perm, N, key)
 end
 
 function _exact_adjugate_matrix(A::AbstractMatrix{<:Integer})

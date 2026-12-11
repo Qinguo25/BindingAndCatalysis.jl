@@ -437,7 +437,7 @@ function _constraint_affine_operand(operand)
     return operand[1], offset
 end
 
-function _constraint_map_pairs(map)
+function _constraint_pairs(map)
     isnothing(map) && return Pair[]
     if map isa AbstractDict
         return collect(pairs(map))
@@ -445,14 +445,6 @@ function _constraint_map_pairs(map)
         return collect(map)
     end
     return [map]
-end
-
-function _constraint_groups_pairs(groups)
-    isnothing(groups) && return Pair[]
-    groups isa AbstractDict && return collect(pairs(groups))
-    groups isa AbstractVector && return collect(groups)
-    groups isa Tuple && return collect(groups)
-    return [groups]
 end
 
 function _identified_parameter_map(symbols::AbstractVector{Symbol}, map, groups)
@@ -469,7 +461,7 @@ function _identified_parameter_map(symbols::AbstractVector{Symbol}, map, groups)
         mapping[old_symbol] = reduced
     end
 
-    for item in _constraint_groups_pairs(groups)
+    for item in _constraint_pairs(groups)
         item isa Pair || throw(
             ArgumentError("Constraint groups must be `new_symbol => old_symbols` pairs."),
         )
@@ -485,7 +477,7 @@ function _identified_parameter_map(symbols::AbstractVector{Symbol}, map, groups)
         end
     end
 
-    for item in _constraint_map_pairs(map)
+    for item in _constraint_pairs(map)
         item isa Pair || throw(
             ArgumentError("Constraint map must use `old_symbol => new_symbol` pairs.")
         )
@@ -511,8 +503,8 @@ function _unique_mapped_symbols(symbols::AbstractVector{Symbol}, mapping)
 end
 
 function _has_parameter_identification(map, groups)
-    return !isempty(_constraint_map_pairs(map)) ||
-           !isempty(_constraint_groups_pairs(groups))
+    return !isempty(_constraint_pairs(map)) ||
+           !isempty(_constraint_pairs(groups))
 end
 
 function _parameter_coordinates_from_map(

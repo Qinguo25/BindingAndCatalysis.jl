@@ -34,7 +34,10 @@ the full equations and dominance conditions even when a species map is singular.
 
 A binding cell stores a winner per total, the native dominance inequalities
 and their image in `qK`. Its nullity determines whether a parameter point has
-a unique affine species prediction. See the [field and storage tables](docs/data_structures.md#1-core-model-and-regime-catalogs).
+a unique affine species prediction. Materializing the parameter conditions also
+initializes the binding regime. The forward and inverse binding maps on
+extended coordinates carry the rate constants through an identity block.
+See the [field and storage tables](docs/data_structures.md#1-core-model-and-regime-catalogs).
 
 ## Mathematical Layers
 

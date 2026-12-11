@@ -102,18 +102,20 @@ end
 #========================================================================================#
 
 function get_binding_regime(vtx::BindRegime; inv_info::Bool=true, kwargs...)::BindRegime
-    _initialize_regime!(vtx)
     if inv_info
-        _fill_all_info!(vtx)
+        _materialize_qK_conditions!(vtx)
+    else
+        _initialize_regime!(vtx)
     end
     return vtx
 end
 
 """Materialize the binding regime's dominance data, affine maps and parameter conditions."""
 function ensure_regime_data!(rgm::BindRegime; affine::Bool=true, conditions::Bool=true)
-    _initialize_regime!(rgm)
     if affine || conditions
-        _fill_all_info!(rgm)
+        _materialize_qK_conditions!(rgm)
+    else
+        _initialize_regime!(rgm)
     end
     return nothing
 end
@@ -395,6 +397,10 @@ get_nullities(args...; kwargs...) = get_binding_nullities(args...; kwargs...)
 # Affine maps and constraints across coordinate systems
 #========================================================================================#
 
+function _append_identity_coordinates(M, M0, n::Integer)
+    return blockdiag(M, spdiagm(0 => ones(Int, n))), vcat(M0, zeros(eltype(M0), n))
+end
+
 function get_affine_x2q(rgm::BindRegime)
     get_binding_regime(rgm; inv_info=false)
     return rgm.P, rgm.P0
@@ -407,9 +413,7 @@ get_affine_xk2qKk(rgm::BindRegime) =
     let
         n_k = length(get_catalysis_network(rgm).k_sym)
         M, M0 = get_affine_x2qK(rgm)
-        M_xk = blockdiag(M, spdiagm(0 => ones(Int, n_k)))
-        M0_xk = vcat(M0, zeros(eltype(rgm.M0), n_k))
-        return M_xk, M0_xk
+        return _append_identity_coordinates(M, M0, n_k)
     end
 
 get_affine_x2K(rgm::BindRegime) = get_affine_x2K(get_binding_network(rgm))
@@ -425,9 +429,7 @@ get_affine_qKk2xk(rgm::BindRegime) =
     let
         H, H0 = get_affine_qK2x(rgm)
         n_k = length(get_catalysis_network(rgm).k_sym)
-        H_xk = blockdiag(H, spdiagm(0 => ones(Int, n_k)))
-        H0_xk = vcat(H0, zeros(eltype(H0), n_k))
-        return H_xk, H0_xk
+        return _append_identity_coordinates(H, H0, n_k)
     end
 
 @inline function _maybe_remove_h_redundancy(

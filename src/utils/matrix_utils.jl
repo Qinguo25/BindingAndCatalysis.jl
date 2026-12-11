@@ -65,12 +65,12 @@ function _sparse_top_incidence(A::SparseMatrixCSC, end_row::Int)
     return rows_for_col, nzidx_for_pair
 end
 
-function _transversal_independent(
+function _match_top_columns(
     rows_for_col::AbstractVector{<:AbstractVector{<:Integer}},
     cols::AbstractVector{<:Integer},
     end_row::Int,
 )
-    length(cols) <= end_row || return false
+    length(cols) <= end_row || return nothing
     row_to_col = zeros(Int, end_row)
 
     function try_match(col::Int, seen::AbstractVector{Bool})
@@ -86,9 +86,17 @@ function _transversal_independent(
     end
 
     for col in cols
-        try_match(col, falses(end_row)) || return false
+        try_match(col, falses(end_row)) || return nothing
     end
-    return true
+    return row_to_col
+end
+
+function _transversal_independent(
+    rows_for_col::AbstractVector{<:AbstractVector{<:Integer}},
+    cols::AbstractVector{<:Integer},
+    end_row::Int,
+)
+    return !isnothing(_match_top_columns(rows_for_col, cols, end_row))
 end
 
 function _dual_bottom_independent(
@@ -106,12 +114,6 @@ function _dual_bottom_independent(
 
     bottom = Matrix(A[(end_row + 1):n_rows, kept_cols])
     return rank(bottom) == bottom_rank
-end
-
-function _with_added_col(cols::Vector{Int}, col::Int)
-    out = copy(cols)
-    push!(out, col)
-    return out
 end
 
 function _with_swapped_col(cols::Vector{Int}, old_col::Int, new_col::Int)
@@ -145,7 +147,7 @@ function _matroid_intersection_diag_cols(A::SparseMatrixCSC, end_row::Int)
         found = 0
 
         for col in unselected
-            if m1(_with_added_col(selected, col))
+            if m1(vcat(selected, col))
                 prev[col] = 0
                 push!(queue, col)
             end
@@ -165,7 +167,7 @@ function _matroid_intersection_diag_cols(A::SparseMatrixCSC, end_row::Int)
                     end
                 end
             else
-                if m2(_with_added_col(selected, col))
+                if m2(vcat(selected, col))
                     found = col
                     break
                 end
@@ -210,26 +212,8 @@ function _perfect_top_matching(
     cols::AbstractVector{<:Integer},
     end_row::Int,
 )
-    row_to_col = zeros(Int, end_row)
-
-    function try_match(col::Int, seen::AbstractVector{Bool})
-        for row in rows_for_col[col]
-            seen[row] && continue
-            seen[row] = true
-            if row_to_col[row] == 0 || try_match(row_to_col[row], seen)
-                row_to_col[row] = col
-                return true
-            end
-        end
-        return false
-    end
-
-    for col in cols
-        try_match(col, falses(end_row)) ||
-            throw(ArgumentError("Selected columns do not match all top rows."))
-    end
-
-    all(!iszero, row_to_col) ||
+    row_to_col = _match_top_columns(rows_for_col, cols, end_row)
+    (!isnothing(row_to_col) && all(!iszero, row_to_col)) ||
         throw(ArgumentError("Selected columns do not match all top rows."))
     return row_to_col
 end
@@ -362,54 +346,24 @@ Apply a function to each row or column of a matrix and collect results.
 function matrix_iter(
     f::Function, M::AbstractArray{<:Any, 2}; byrow::Bool=true, multithread::Bool=true
 )
-    if byrow
-        num_rows = size(M, 1)
-        if num_rows == 0
-            return Matrix{Any}(undef, 0, 0)
+    slices = byrow ? eachrow(M) : eachcol(M)
+    n = length(slices)
+    n == 0 && return Matrix{Any}(undef, 0, 0)
+    first_result = f(first(slices))
+    shape = byrow ? (n, length(first_result)) : (length(first_result), n)
+    result = Matrix{eltype(first_result)}(undef, shape)
+    result_slices = byrow ? eachrow(result) : eachcol(result)
+    result_slices[1][:] = first_result
+    if multithread
+        Threads.@threads for i in 2:n
+            result_slices[i][:] = f(slices[i])
         end
-        first_row = first(eachrow(M))
-        first_result = f(first_row)
-        result_cols = length(first_result)
-        result_rows = num_rows
-        result = Matrix{eltype(first_result)}(undef, result_rows, result_cols)
-        result[1, :] = first_result
-        if multithread
-            current_BLAS_threads = BLAS.get_num_threads()
-            BLAS.set_num_threads(1)
-            Threads.@threads for i in 2:num_rows
-                result[i, :] = f(@view M[i, :])
-            end
-            BLAS.set_num_threads(current_BLAS_threads)
-        else
-            for i in 2:num_rows
-                result[i, :] = f(@view M[i, :])
-            end
-        end
-        return result
     else
-        num_cols = size(M, 2)
-        if num_cols == 0
-            return Matrix{Any}(undef, 0, 0)
+        for i in 2:n
+            result_slices[i][:] = f(slices[i])
         end
-        first_col = first(eachcol(M))
-        first_result = f(first_col)
-        result_rows = length(first_result)
-        result_cols = num_cols
-        result = Matrix{eltype(first_result)}(undef, result_rows, result_cols)
-        result[:, 1] = first_result
-        if multithread
-            current_BLAS_threads = BLAS.get_num_threads()
-            Threads.@threads for j in 2:num_cols
-                result[:, j] = f(@view M[:, j])
-            end
-            BLAS.set_num_threads(current_BLAS_threads)
-        else
-            for j in 2:num_cols
-                result[:, j] = f(@view M[:, j])
-            end
-        end
-        return result
     end
+    return result
 end
 
 """
